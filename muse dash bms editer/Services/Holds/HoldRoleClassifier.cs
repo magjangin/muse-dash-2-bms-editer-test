@@ -113,8 +113,24 @@ internal static class HoldRoleClassifier
     }
 
     // #WAV 에 적힌 글자에서 파일명만. 폴더가 역슬래시로 적혀 있어도 운영체제와 무관하게 떼어낸다.
-    internal static string FileNameWithoutExtension(string wavText) =>
-        Path.GetFileNameWithoutExtension(wavText.Replace('\\', '/'));
+    internal static string FileNameWithoutExtension(string wavText)
+    {
+        if (string.IsNullOrEmpty(wavText))
+            return string.Empty;
+
+        var normalized = wavText.Replace('\\', '/');
+        try
+        {
+            return Path.GetFileNameWithoutExtension(normalized);
+        }
+        catch (ArgumentException)
+        {
+            var slash = normalized.LastIndexOf('/');
+            var file = slash >= 0 ? normalized[(slash + 1)..] : normalized;
+            var dot = file.LastIndexOf('.');
+            return dot > 0 ? file[..dot] : file;
+        }
+    }
 
     private static HoldRole LabelOf(HoldRoleRule role, string name)
     {

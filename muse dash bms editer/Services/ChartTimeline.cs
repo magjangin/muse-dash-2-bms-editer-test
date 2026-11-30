@@ -19,7 +19,7 @@ namespace bms_editer.Services;
 public sealed class ChartTimeline
 {
     // 무한 루프 방지용 상한. 규격상 마디는 세 자리지만 여유를 둔다.
-    private const int MaxMeasure = 10000;
+    public const int MaxMeasure = 10000;
 
     private readonly double _baseBpm;
     private readonly Dictionary<int, double> _measureLengths;

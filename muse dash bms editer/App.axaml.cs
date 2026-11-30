@@ -102,6 +102,10 @@ public partial class App : Application
                     + (logPath is null ? "" : $"\n\n기록: {logPath}"),
                     "오류");
             }
+            catch
+            {
+                // 오류 대화상자 표시 실패 무시
+            }
             finally
             {
                 _isShowingErrorNotice = false;
@@ -123,7 +127,18 @@ public partial class App : Application
             if (mainWindow.DataContext is ViewModels.MainWindowViewModel vm)
                 EmergencySave = vm.EmergencySave;
 
-            mainWindow.Opened += async (_, _) => await mainWindow.RunStartupAsync(StartupFilePath);
+            mainWindow.Closed += (_, _) => EmergencySave = null;
+            mainWindow.Opened += async (_, _) =>
+            {
+                try
+                {
+                    await mainWindow.RunStartupAsync(StartupFilePath);
+                }
+                catch (System.Exception ex)
+                {
+                    CrashLog.Write(ex, "Startup");
+                }
+            };
         }
 
         base.OnFrameworkInitializationCompleted();

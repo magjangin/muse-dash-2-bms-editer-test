@@ -183,7 +183,12 @@ muse dash bms editer/
 
 ## 7. 검증 현황 & 문서 점검 체크리스트
 
-* **현재 버전**: v0.2.6 (`.csproj` 의 `Version`, 원본 뮤즈 대시 1 에디터는 v0.2.2). **테스트 534개 전부 통과** (2026-12-01, `dotnet test "muse dash bms editer.slnx"`). 원본은 `upstream/main` v0.2.1 코드 패치(`ce4c383`, `770cd7f`)까지 통합 및 포크 사양 유지.
+* **현재 버전**: v0.2.7 (`.csproj` 의 `Version`, 원본 뮤즈 대시 1 에디터는 v0.2.2). **테스트 542개 전부 통과** (2026-12-01, `dotnet test "muse dash bms editer.slnx"`). 원본은 `upstream/main` v0.2.1 코드 패치(`ce4c383`, `770cd7f`)까지 통합 및 포크 사양 유지.
+  - **v0.2.7 주요 보강**:
+    - **격자선 무한 루프 & 레이아웃 NaN 크래시 차단**: `ChartTimeline.MaxMeasure`를 공개 상수로 통합하고 `TimelineControlBase.EnumerateGridLines`에서 `MaxMeasure` 도달로 `seconds`가 전진하지 않을 때 즉시 종료(`seconds <= previousSeconds`)·`firstIndex` 오버플로 클램핑 적용. `ComputeTimelineLength`·`AudioRatio`·`DrawGridSyncFlash`의 NaN/음수 크기 가드 추가.
+    - **뷰모델 수치·선택 경합·마디 상한 안전성**: `MainWindowViewModel.TryDetectAudioOffsetMs` 초저속/무한 BPM UI 프리징 차단(`step <= 1e-6 || step > 10.0`), `GetAudioMeasureCount` `MaxMeasureNumber` 상한 클램핑, `PlaybackCursorRatio` NaN 가드. `RemoveWavAsync` 확인창 대기 중 선택이 바뀌어도 원래 삭제 대상의 `WavTable`/`WavList` 동기 제거, `PlaceNote` 마디(0~9999)/위치(`[0, 1)`) 범위 가드, `MainWindowViewModel.Scenes.FormatSceneNumber` 안전 파싱.
+    - **홀드 분류·컨트롤패널·앱 수명주기 예외 격리**: `HoldRoleClassifier.FileNameWithoutExtension` 불법 경로 문자(`\0` 등) 폴백 처리, `NoteStatsViewModel.Refresh`·`ControlPanelViewModel.ApplyWavFilter` `try/finally`로 `_isRefreshing` 고착 방지, `App` 시작/오류 대화상자 예외 격리 및 `Closed` 시 `EmergencySave` 정적 참조 해제.
+    - **AuditV027Tests(8개) 포함 총 542개 단위 테스트 100% 통과**.
   - **v0.2.6 주요 보강**:
     - **오디오 수명주기 & 경합 해결**: `MainWindowViewModel.ClearAudio()` 신설로 `_oggLoadGeneration` 무효화 및 앞 곡 파형·음원 상태 완전 초기화. `NewFileAsync`, `LoadFolderAudioAndVideoAsync`(OGG 없는 차트 열기 시 앞 곡 잔류 U-7 해결), `OpenCompanionMediaAsync`(OGG 없는 차트 다운믹스 시) 일관 적용.
     - **다운믹스·히스토리 대소문자 일관성**: `MainWindowViewModel.Downmix`와 `MainWindowViewModel.History.TakeSnapshot`의 임시 `WavTable` 사전에 `StringComparer.OrdinalIgnoreCase` 적용, `Path.GetDirectoryName(...) ?? ""` null 가드 추가.

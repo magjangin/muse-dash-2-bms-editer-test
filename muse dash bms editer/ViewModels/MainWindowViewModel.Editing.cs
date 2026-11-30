@@ -544,9 +544,10 @@ public sealed partial class MainWindowViewModel
     [RelayCommand]
     private async Task RemoveWavAsync()
     {
-        if (SelectedWavItem is null) return;
+        var target = SelectedWavItem;
+        if (target is null) return;
 
-        var key = SelectedWavItem.Key;
+        var key = target.Key;
         var usedBy = CountNotesUsingWavKey(key);
 
         if (usedBy > 0)
@@ -565,13 +566,18 @@ public sealed partial class MainWindowViewModel
         }
 
         Chart.WavTable.Remove(key);
-        WavList.Remove(SelectedWavItem);
-        SelectedWavItem = null;
+        WavList.Remove(target);
+        if (ReferenceEquals(SelectedWavItem, target))
+            SelectedWavItem = null;
     }
 
     [RelayCommand]
     private void PlaceNote(NotePlacementArgs args)
     {
+        if (args.Measure < 0 || args.Measure > BmsParser.MaxMeasureNumber
+            || !double.IsFinite(args.Position) || args.Position < 0 || args.Position >= 1.0)
+            return;
+
         if (IsPlaying)
             StopPlaybackAtCurrentPosition();
 
