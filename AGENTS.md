@@ -183,7 +183,17 @@ muse dash bms editer/
 
 ## 7. 검증 현황 & 문서 점검 체크리스트
 
-* **현재 버전**: v0.2.4 (`.csproj` 의 `Version`, 원본 뮤즈 대시 1 에디터는 v0.1.9). **테스트 517개 전부 통과** (2026-11-27, `dotnet test "muse dash bms editer.slnx"`). 원본은 `upstream/main` `6018f7f`(v0.1.9)까지 완벽 병합 및 포크 사양 유지.
+* **현재 버전**: v0.2.5 (`.csproj` 의 `Version`, 원본 뮤즈 대시 1 에디터는 v0.2.2). **테스트 527개 전부 통과** (2026-12-01, `dotnet test "muse dash bms editer.slnx"`). 원본은 `upstream/main` v0.2.1 코드 패치(`ce4c383`, `770cd7f`)까지 통합 및 포크 사양 유지.
+  - **v0.2.5 주요 보강**:
+    - **업스트림 v0.2.0·v0.2.1 통합**:
+      - 키음 믹서 Fast Path(`KeySoundPlayer.MixOneBuffer` gain 0 스킵 / gain 256 시프트 생략), 대량 컬렉션 사전 할당(`BulkObservableCollection.EnsureCapacity`), 정수 마디 우선 정렬(`MainWindowViewModel.Editing.GetSortedNotes`), `BmsWriter.Lcm`/`Gcd` 음수·0 가드, `PreciseBpmDetector.Magnitude` 회전자 정규화 0 나누기 가드.
+      - `BmsChart.BpmTable`/`WavTable` 대소문자 무시(`StringComparer.OrdinalIgnoreCase`) 적용.
+    - **심층 감사 결함 7종 전면 보강**:
+      - 스레드·오버플로 안전성: `ChartTimeline`에 `_gate` 락 도입(단일 템포 O(1) Fast Path는 무잠금 유지) 및 `Math.Floor` → `int` 캐스팅 오버플로 차단.
+      - 오디오 재생 경합·오프셋 방어: `OggAudioPlayer`에 `_gate` 락 도입(타이머와 `Stop`/`Dispose` 간 `GCHandle` 경합 차단), 0채널·NaN 속도 가드 및 `long` 기반 바이트 오프셋 계산.
+      - 파형·격자 분석 안전성: `OggPeakLoader` 잘린 PCM16 프레임 클램핑 및 NaN `Duration`/`GetBucketRange` 방어, `GridFitAdvisor.Measure` NaN/무한대 어택 필터링.
+      - 폴더·단일 인스턴스·임포터·UI 안정화: `FolderMedia.FindBestFile` 권한/경로 예외 방어, `Program` 단일 인스턴스 파이프 분할 읽기 루프 및 인자 경로 예외 방어, `NoteIconImporter` 접근 불가 폴더 건너뛰기 및 ReadOnly 해제+재시도 복사(`CopyWithRetry`), `VideoPreviewControl` WebView2 COM 예외 격리, `MainWindow.Desktop`·`AutoSave` `async void` 핸들러 예외 격리 및 중복 셸 알림 제거.
+    - **AuditV025Tests(10개) 포함 총 527개 단위 테스트 100% 통과**.
   - **v0.2.4 주요 보강**: 
     - **심층 추론 감사 9대 취약점 전면 보강**:
       - 오디오 디코딩/BPM 분석 안전성: `WavDecoder` 채널 0 및 샘플 레이트 0 시 0 나누기 방어, `IbmscBpmDetector` 비정상 채널 시 `DivideByZeroException` 방어, `PreciseBpmDetector`에서 손상된 오디오 스트림 프레임 길이 불일치로 인한 `IndexOutOfRangeException` 원천 차단.

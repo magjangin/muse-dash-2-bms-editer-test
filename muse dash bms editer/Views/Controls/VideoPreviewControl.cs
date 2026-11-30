@@ -183,7 +183,7 @@ public sealed class VideoPreviewControl : Control, IDisposable
     {
         _isPlaying = true;
         _lastSyncedSeconds = double.NegativeInfinity;
-        _lastRequestedSeconds = Math.Max(0, seconds);
+        _lastRequestedSeconds = double.IsFinite(seconds) ? Math.Max(0, seconds) : 0;
         ExecuteVideoScript(SetTimeScript(_lastRequestedSeconds, 0.12, play: true, _playbackRate));
     }
 
@@ -191,7 +191,7 @@ public sealed class VideoPreviewControl : Control, IDisposable
     {
         _isPlaying = false;
         _lastSyncedSeconds = double.NegativeInfinity;
-        _lastRequestedSeconds = Math.Max(0, seconds);
+        _lastRequestedSeconds = double.IsFinite(seconds) ? Math.Max(0, seconds) : 0;
         ExecuteVideoScript(SetTimeScript(_lastRequestedSeconds, 0.06, play: false, _playbackRate));
     }
 
@@ -207,7 +207,7 @@ public sealed class VideoPreviewControl : Control, IDisposable
 
     public void SyncTo(double seconds)
     {
-        _lastRequestedSeconds = Math.Max(0, seconds);
+        _lastRequestedSeconds = double.IsFinite(seconds) ? Math.Max(0, seconds) : 0;
 
         // 뒤로 감았거나(스크럽) 충분히 시간이 지났을 때만 보낸다.
         if (Math.Abs(_lastRequestedSeconds - _lastSyncedSeconds) < VideoSyncIntervalSeconds)
@@ -233,7 +233,14 @@ public sealed class VideoPreviewControl : Control, IDisposable
         _disposed = true;
         _videoLoadGeneration++;
         _webView = null;
-        _controller?.Close();
+        try
+        {
+            _controller?.Close();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"비디오 컨트롤러 종료 실패: {ex.Message}");
+        }
         _controller = null;
         _lastBounds = null;
         _lastIsVisible = false;
@@ -341,11 +348,18 @@ public sealed class VideoPreviewControl : Control, IDisposable
         if (_lastBounds == bounds && _lastIsVisible == isVisible)
             return;
 
-        _lastBounds = bounds;
-        _lastIsVisible = isVisible;
-        _controller.IsVisible = isVisible;
-        _controller.Bounds = bounds;
-        _controller.NotifyParentWindowPositionChanged();
+        try
+        {
+            _lastBounds = bounds;
+            _lastIsVisible = isVisible;
+            _controller.IsVisible = isVisible;
+            _controller.Bounds = bounds;
+            _controller.NotifyParentWindowPositionChanged();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"비디오 영역 갱신 실패: {ex.Message}");
+        }
     }
 
     private void ExecuteVideoScript(string script)

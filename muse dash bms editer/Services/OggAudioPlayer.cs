@@ -10,6 +10,7 @@ public sealed partial class OggAudioPlayer : IDisposable
     private readonly int _sampleRate;
     private readonly short _channels;
     private readonly short _bitsPerSample = 16;
+    private readonly object _gate = new();
     private IntPtr _waveOut;
     private GCHandle _dataHandle;
     private GCHandle _headerHandle;
@@ -38,20 +39,23 @@ public sealed partial class OggAudioPlayer : IDisposable
     // 시간이 갈수록 미세하게 벌어진다. 장치에 직접 물어보면 둘 다 사라진다.
     public double? GetPlayedSeconds()
     {
-        if (_waveOut == IntPtr.Zero || _sampleRate <= 0)
-            return null;
-
-        var mmTime = new MmTime { Type = TIME_SAMPLES };
-        if (WaveOutGetPosition(_waveOut, ref mmTime, Marshal.SizeOf<MmTime>()) != 0)
-            return null;
-
-        // 요청한 단위를 장치가 못 맞추면 실제로 채워준 단위가 Type 에 담겨 온다.
-        return mmTime.Type switch
+        lock (_gate)
         {
-            TIME_SAMPLES => mmTime.Value / (double)_sampleRate,
-            TIME_BYTES => mmTime.Value / (double)(_sampleRate * Math.Max(1, BlockAlign)),
-            _ => null,
-        };
+            if (_waveOut == IntPtr.Zero || _sampleRate <= 0)
+                return null;
+
+            var mmTime = new MmTime { Type = TIME_SAMPLES };
+            if (WaveOutGetPosition(_waveOut, ref mmTime, Marshal.SizeOf<MmTime>()) != 0)
+                return null;
+
+            // 요청한 단위를 장치가 못 맞추면 실제로 채워준 단위가 Type 에 담겨 온다.
+            return mmTime.Type switch
+            {
+                TIME_SAMPLES => mmTime.Value / (double)_sampleRate,
+                TIME_BYTES => mmTime.Value / (double)(_sampleRate * Math.Max(1, BlockAlign)),
+                _ => null,
+            };
+        }
     }
 
     // 장치가 넘겨준 버퍼를 끝까지 재생했는지.
@@ -59,63 +63,83 @@ public sealed partial class OggAudioPlayer : IDisposable
     // 곡 끝 판정을 "커서 >= 곡 길이" 로만 하면, 재생 시작 위치를 프레임으로 내릴 때 생긴 오차나
     // 드라이버가 마지막 몇 샘플을 위치로 안 알려 주는 경우에 커서가 곡 끝 바로 앞에서 멈춘 채
     // 재생 상태가 영영 풀리지 않는다.
-    public bool IsPlaybackFinished =>
-        _waveOut != IntPtr.Zero
-        && _headerHandle.IsAllocated
-        && (Marshal.ReadInt32(_headerHandle.AddrOfPinnedObject(), HeaderFlagsOffset) & WHDR_DONE) != 0;
+    public bool IsPlaybackFinished
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _waveOut != IntPtr.Zero
+                    && _headerHandle.IsAllocated
+                    && (Marshal.ReadInt32(_headerHandle.AddrOfPinnedObject(), HeaderFlagsOffset) & WHDR_DONE) != 0;
+            }
+        }
+    }
 
     private const int WHDR_DONE = 0x00000001;
     private static readonly int HeaderFlagsOffset = (int)Marshal.OffsetOf<WaveHeader>(nameof(WaveHeader.Flags));
 
     public void Play(double startSeconds, double speed = 1.0)
     {
-        Stop();
-
-        if (_pcmBytes.Length == 0)
-            return;
-
-        var speedClamped = Math.Clamp(speed, 0.05, 4.0);
-        var targetSampleRate = Math.Max(1000, (int)Math.Round(_sampleRate * speedClamped));
-
-        var format = new WaveFormat
+        lock (_gate)
         {
-            FormatTag = 1,
-            Channels = _channels,
-            SamplesPerSec = targetSampleRate,
-            BitsPerSample = _bitsPerSample,
-        };
-        format.BlockAlign = (short)(format.Channels * format.BitsPerSample / 8);
-        format.AvgBytesPerSec = format.SamplesPerSec * format.BlockAlign;
+            StopLocked();
 
-        var startByte = SecondsToByteOffset(startSeconds, format.BlockAlign);
-        var byteCount = _pcmBytes.Length - startByte;
-        if (byteCount <= 0)
-            return;
+            if (_pcmBytes.Length == 0 || _sampleRate <= 0 || _channels <= 0)
+                return;
 
-        ThrowIfFailed(WaveOutOpen(out _waveOut, -1, ref format, IntPtr.Zero, IntPtr.Zero, 0));
+            var speedClamped = double.IsFinite(speed) ? Math.Clamp(speed, 0.05, 4.0) : 1.0;
+            var targetSampleRate = Math.Max(1000, (int)Math.Round(_sampleRate * speedClamped));
 
-        try
-        {
-            _dataHandle = GCHandle.Alloc(_pcmBytes, GCHandleType.Pinned);
-            _header = new WaveHeader
+            var format = new WaveFormat
             {
-                Data = _dataHandle.AddrOfPinnedObject() + startByte,
-                BufferLength = byteCount,
+                FormatTag = 1,
+                Channels = _channels,
+                SamplesPerSec = targetSampleRate,
+                BitsPerSample = _bitsPerSample,
             };
-            _headerHandle = GCHandle.Alloc(_header, GCHandleType.Pinned);
+            format.BlockAlign = (short)(format.Channels * format.BitsPerSample / 8);
+            if (format.BlockAlign <= 0)
+                return;
 
-            ThrowIfFailed(WaveOutPrepareHeader(_waveOut, _headerHandle.AddrOfPinnedObject(), Marshal.SizeOf<WaveHeader>()));
-            _prepared = true;
-            ThrowIfFailed(WaveOutWrite(_waveOut, _headerHandle.AddrOfPinnedObject(), Marshal.SizeOf<WaveHeader>()));
-        }
-        catch
-        {
-            Stop();
-            throw;
+            format.AvgBytesPerSec = format.SamplesPerSec * format.BlockAlign;
+
+            var startByte = SecondsToByteOffset(startSeconds, format.BlockAlign);
+            var byteCount = _pcmBytes.Length - startByte;
+            if (byteCount <= 0)
+                return;
+
+            ThrowIfFailed(WaveOutOpen(out _waveOut, -1, ref format, IntPtr.Zero, IntPtr.Zero, 0));
+
+            try
+            {
+                _dataHandle = GCHandle.Alloc(_pcmBytes, GCHandleType.Pinned);
+                _header = new WaveHeader
+                {
+                    Data = _dataHandle.AddrOfPinnedObject() + startByte,
+                    BufferLength = byteCount,
+                };
+                _headerHandle = GCHandle.Alloc(_header, GCHandleType.Pinned);
+
+                ThrowIfFailed(WaveOutPrepareHeader(_waveOut, _headerHandle.AddrOfPinnedObject(), Marshal.SizeOf<WaveHeader>()));
+                _prepared = true;
+                ThrowIfFailed(WaveOutWrite(_waveOut, _headerHandle.AddrOfPinnedObject(), Marshal.SizeOf<WaveHeader>()));
+            }
+            catch
+            {
+                StopLocked();
+                throw;
+            }
         }
     }
 
     public void Stop()
+    {
+        lock (_gate)
+            StopLocked();
+    }
+
+    private void StopLocked()
     {
         if (_waveOut != IntPtr.Zero)
         {
@@ -140,9 +164,13 @@ public sealed partial class OggAudioPlayer : IDisposable
 
     private int SecondsToByteOffset(double seconds, int blockAlign)
     {
+        if (!double.IsFinite(seconds) || blockAlign <= 0 || _sampleRate <= 0 || !double.IsFinite(DurationSeconds) || DurationSeconds <= 0)
+            return 0;
+
         var clampedSeconds = Math.Clamp(seconds, 0, DurationSeconds);
-        var byteOffset = (int)(clampedSeconds * _sampleRate * blockAlign);
-        return Math.Clamp(byteOffset - (byteOffset % blockAlign), 0, _pcmBytes.Length);
+        var byteOffset = (long)(clampedSeconds * _sampleRate * blockAlign);
+        byteOffset -= byteOffset % blockAlign;
+        return (int)Math.Clamp(byteOffset, 0, _pcmBytes.Length);
     }
 
     private static void ThrowIfFailed(int result)
