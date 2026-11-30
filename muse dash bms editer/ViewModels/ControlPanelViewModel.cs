@@ -95,19 +95,23 @@ public sealed partial class ControlPanelViewModel : NoteStatsViewModel
     {
         var wasRefreshing = _isRefreshing;
         _isRefreshing = true;
+        try
+        {
+            var query = WavFilter.Trim();
+            VisibleWavStats = WavStats
+                .Where(stat => (Filters?.Passes(stat.Traits) ?? true) &&
+                               (query.Length == 0 || WavSearch.Matches(stat.Key, stat.FileName, stat.ShortName, query)))
+                .ToList();
 
-        var query = WavFilter.Trim();
-        VisibleWavStats = WavStats
-            .Where(stat => (Filters?.Passes(stat.Traits) ?? true) &&
-                           (query.Length == 0 || WavSearch.Matches(stat.Key, stat.FileName, stat.ShortName, query)))
-            .ToList();
-
-        SelectedWavStat = keepKey is null
-            ? null
-            : VisibleWavStats.FirstOrDefault(stat =>
-                string.Equals(stat.Key, keepKey, StringComparison.OrdinalIgnoreCase));
-
-        _isRefreshing = wasRefreshing;
+            SelectedWavStat = keepKey is null
+                ? null
+                : VisibleWavStats.FirstOrDefault(stat =>
+                    string.Equals(stat.Key, keepKey, StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            _isRefreshing = wasRefreshing;
+        }
     }
 
     partial void OnVisibleWavStatsChanged(IReadOnlyList<WavNoteStat> value)

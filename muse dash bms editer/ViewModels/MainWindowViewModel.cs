@@ -94,7 +94,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public double AudioOffsetSeconds => AudioOffsetMs / 1000.0;
 
     public double PlaybackCursorRatio =>
-        OggDurationSeconds <= 0
+        !double.IsFinite(OggDurationSeconds) || OggDurationSeconds <= 0
+            || !double.IsFinite(PlaybackPositionSeconds) || !double.IsFinite(AudioOffsetSeconds)
             ? 0.0
             : Math.Clamp((PlaybackPositionSeconds + AudioOffsetSeconds) / OggDurationSeconds, 0, 1);
 
@@ -122,7 +123,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public double? TryDetectAudioOffsetMs()
     {
         var onsets = OggOnsets;
-        if (onsets is null || onsets.Count == 0 || Bpm <= 0 || OggDurationSeconds <= 0)
+        if (onsets is null || onsets.Count == 0
+            || !double.IsFinite(Bpm) || Bpm <= 0
+            || !double.IsFinite(OggDurationSeconds) || OggDurationSeconds <= 0)
             return null;
 
         var strongSeconds = new List<double>();
@@ -139,6 +142,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return null;
 
         var step = 240.0 / Bpm / 16.0;
+        if (!double.IsFinite(step) || step <= 1e-6 || step > 10.0)
+            return null;
+
         var best = 0.0;
         var bestScore = double.MaxValue;
 
@@ -317,11 +323,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     // 오디오 길이가 요구하는 마디 수. 음원이 없으면 0.
     private int GetAudioMeasureCount()
     {
-        if (OggDurationSeconds <= 0 || Bpm <= 0)
+        if (!double.IsFinite(OggDurationSeconds) || OggDurationSeconds <= 0
+            || !double.IsFinite(Bpm) || Bpm <= 0)
             return 0;
 
         var measurePosition = Timeline.MeasurePositionAt(OggDurationSeconds);
-        return Math.Max(1, (int)Math.Ceiling(measurePosition));
+        if (!double.IsFinite(measurePosition) || measurePosition <= 0)
+            return 1;
+
+        return Math.Clamp((int)Math.Min(BmsParser.MaxMeasureNumber, Math.Ceiling(measurePosition)), 1, BmsParser.MaxMeasureNumber);
     }
 
     // 차트 안의 노트와 보존줄이 요구하는 마디 수.

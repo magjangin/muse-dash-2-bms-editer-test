@@ -105,21 +105,26 @@ public partial class NoteStatsViewModel : OwnerObservingViewModel
 
         OnBeforeRefresh();
 
-        Stats = chart.Lanes
-            .Select(lane => new LaneNoteStat(lane.Id, lane.Header, laneCounts.GetValueOrDefault(lane.Id)))
-            .Where(stat => stat.Count > 0)
-            .ToList();
+        try
+        {
+            Stats = chart.Lanes
+                .Select(lane => new LaneNoteStat(lane.Id, lane.Header, laneCounts.GetValueOrDefault(lane.Id)))
+                .Where(stat => stat.Count > 0)
+                .ToList();
 
-        WavStats = wavCounts
-            .Select(kv => new WavNoteStat(
-                kv.Key,
-                fileNames.TryGetValue(kv.Key, out var fileName) ? fileName : "(등록되지 않은 번호)",
-                kv.Value))
-            .OrderBy(stat => stat.Key, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+            WavStats = wavCounts
+                .Select(kv => new WavNoteStat(
+                    kv.Key,
+                    fileNames.TryGetValue(kv.Key, out var fileName) ? fileName : "(등록되지 않은 번호)",
+                    kv.Value))
+                .OrderBy(stat => stat.Key, StringComparer.OrdinalIgnoreCase)
+                .ToList();
 
-        TotalCount = chart.Notes.Count;
-
-        OnAfterRefresh();
+            TotalCount = chart.Notes.Count;
+        }
+        finally
+        {
+            OnAfterRefresh();
+        }
     }
 }

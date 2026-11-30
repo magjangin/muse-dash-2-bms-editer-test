@@ -146,7 +146,7 @@ public sealed partial class MainWindowViewModel
                 if (nextScene != target && !decided
                     && PlaceToggle(resolver, nextScene, boundary, removed, added, warnings) is { } lane)
                 {
-                    returnToggle = $"{boundary}마디 시작 · {lane} 레인 → {int.Parse(nextScene)}번 씬";
+                    returnToggle = $"{boundary}마디 시작 · {lane} 레인 → {FormatSceneNumber(nextScene)}번 씬";
                 }
             }
         }
@@ -231,9 +231,14 @@ public sealed partial class MainWindowViewModel
         }
 
         warnings.Add($"{measure}마디 첫 박의 {string.Join("·", SceneToggleLanes)} 레인이 모두 차 있어 "
-                     + $"{int.Parse(scene)}번 씬 전환 노트를 넣지 못했습니다. 손으로 넣어 주세요.");
+                     + $"{FormatSceneNumber(scene)}번 씬 전환 노트를 넣지 못했습니다. 손으로 넣어 주세요.");
         return null;
     }
+
+    private static string FormatSceneNumber(string scene) =>
+        int.TryParse(scene, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n)
+            ? n.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : scene;
 
     // 새 #WAV 정의의 경로를 정할 기준 폴더. 저장된 차트면 그 폴더,
     // 아니면 적힌 경로와 실제 경로가 맞물리는 키음에서 거꾸로 구한다(건반 BMS 가져오기 직후 등).

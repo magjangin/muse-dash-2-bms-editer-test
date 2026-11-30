@@ -146,7 +146,10 @@ public abstract class TimelineControlBase : Control
     }
 
     public double AudioRatio(double audioSeconds) =>
-        DurationSeconds <= 0 ? 0.0 : (audioSeconds + AudioOffsetSeconds) / DurationSeconds;
+        !double.IsFinite(DurationSeconds) || DurationSeconds <= 0
+            || !double.IsFinite(audioSeconds) || !double.IsFinite(AudioOffsetSeconds)
+            ? 0.0
+            : (audioSeconds + AudioOffsetSeconds) / DurationSeconds;
 
     public double AudioSecondsAtRatio(double ratio) =>
         (ratio * DurationSeconds) - AudioOffsetSeconds;
@@ -329,11 +332,17 @@ public abstract class TimelineControlBase : Control
     public static double ComputeTimelineLength(
         double durationSeconds, int measureCount, double rowHeight, double verticalZoom, int beatSplit, int gridMeasure)
     {
+        var safeRowHeight = double.IsFinite(rowHeight) && rowHeight > 0 ? rowHeight : 16.0;
+        var safeZoom = double.IsFinite(verticalZoom) && verticalZoom > 0 ? verticalZoom : 1.0;
         var spacingScale = GridSpacingScale(beatSplit, gridMeasure);
-        if (durationSeconds > 0)
-            return Math.Max(1.0, durationSeconds * rowHeight * verticalZoom * spacingScale / 2.0);
 
-        return measureCount * rowHeight * verticalZoom * spacingScale;
+        double result;
+        if (double.IsFinite(durationSeconds) && durationSeconds > 0)
+            result = durationSeconds * safeRowHeight * safeZoom * spacingScale / 2.0;
+        else
+            result = Math.Max(1, measureCount) * safeRowHeight * safeZoom * spacingScale;
+
+        return double.IsFinite(result) && result >= 1.0 ? result : 1.0;
     }
 
     public static double GridSpacingScale(int beatSplit, int gridMeasure) =>
@@ -375,7 +384,7 @@ public abstract class TimelineControlBase : Control
         var timeline = EffectiveTimeline;
 
         // 배경 음원이 있으면 화면 전체가 곡 길이를 뜻하므로 초 단위로 훑는다.
-        if (durationSeconds > 0 && bpm > 0)
+        if (double.IsFinite(durationSeconds) && durationSeconds > 0 && double.IsFinite(bpm) && bpm > 0)
         {
             // 격자 칸의 시각은 Timeline 이 정한다. 예전에는 여기서 240/(BPM*split) 을
             // 직접 써서, BPM 이 바뀌거나 4/4가 아닌 마디가 있으면 그 뒤로 전부 어긋났다.
@@ -383,15 +392,28 @@ public abstract class TimelineControlBase : Control
 
             // 앞쪽을 건너뛴다. 한 칸 여유를 둬서 경계의 선이 빠지지 않게 한다.
             var firstIndex = ratioFrom > 0
-                ? Math.Max(0, (int)Math.Floor(timeline.MeasurePositionAt(ratioFrom * durationSeconds) * split) - 1)
+                ? (int)Math.Clamp(
+                    Math.Floor(timeline.MeasurePositionAt(ratioFrom * durationSeconds) * split) - 1,
+                    0,
+                    ChartTimeline.MaxMeasure * (double)split)
                 : 0;
             var lastSeconds = ratioTo * durationSeconds;
+            var previousSeconds = double.NegativeInfinity;
 
             for (var index = firstIndex; ; index++)
             {
-                var seconds = timeline.SecondsAt((double)index / split);
-                if (seconds > durationSeconds)
+                if (index / split > ChartTimeline.MaxMeasure)
                     yield break;
+
+                var seconds = timeline.SecondsAt((double)index / split);
+                if (!double.IsFinite(seconds) || seconds > durationSeconds)
+                    yield break;
+
+                // MaxMeasure 상한 클램핑으로 seconds 가 더 이상 전진하지 못하면 무한 루프를 멈춘다.
+                if (index > firstIndex && seconds <= previousSeconds)
+                    yield break;
+
+                previousSeconds = seconds;
 
                 var position = ToTimelinePosition(seconds / durationSeconds, timelineLength, isHorizontal);
                 if (position >= -0.5 && position <= timelineLength + 0.5 && range.Contains(position))
@@ -497,6 +519,6 @@ public abstract class TimelineControlBase : Control
             return;
 
         context.FillRectangle(GridSyncFlashFillBrush, new Rect(0, 0, width, height));
-        context.DrawRectangle(null, GridSyncFlashOutlinePen, new Rect(1, 1, width - 2, height - 2));
+        context.DrawRectangle(null, GridSyncFlashOutlinePen, new Rect(1, 1, Math.Max(0, width - 2), Math.Max(0, height - 2)));
     }
 }
