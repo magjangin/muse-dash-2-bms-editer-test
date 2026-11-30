@@ -58,8 +58,8 @@ public partial class MainWindow
         {
             try
             {
-                if (OperatingSystem.IsWindows() && FileAssociation.RepairIfStale(exePath))
-                    ShellNotify.AssociationsChanged();
+                if (OperatingSystem.IsWindows())
+                    _ = FileAssociation.RepairIfStale(exePath);
             }
             catch (Exception ex)
             {
@@ -79,27 +79,45 @@ public partial class MainWindow
     {
         Dispatcher.UIThread.Post(async () =>
         {
-            if (WindowState == WindowState.Minimized)
-                WindowState = WindowState.Normal;
-
-            Activate();
-
-            if (!IsChartPath(filePath))
-                return;
-
-            if (!_startupCompleted || _isHandlingExternalOpen)
+            try
             {
-                _deferredExternalOpen = filePath;
-                return;
-            }
+                if (WindowState == WindowState.Minimized)
+                    WindowState = WindowState.Normal;
 
-            await HandleExternalOpenAsync(filePath!);
+                Activate();
+
+                if (!IsChartPath(filePath))
+                    return;
+
+                if (!_startupCompleted || _isHandlingExternalOpen)
+                {
+                    _deferredExternalOpen = filePath;
+                    return;
+                }
+
+                await HandleExternalOpenAsync(filePath!);
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write(ex, "ExternalOpenRequested");
+            }
         });
     }
 
     private static bool IsChartPath(string? filePath)
-        => !string.IsNullOrWhiteSpace(filePath)
-           && FolderMedia.ChartExtensions.Contains(Path.GetExtension(filePath), StringComparer.OrdinalIgnoreCase);
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+            return false;
+
+        try
+        {
+            return FolderMedia.ChartExtensions.Contains(Path.GetExtension(filePath), StringComparer.OrdinalIgnoreCase);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
 
     private async Task HandleExternalOpenAsync(string filePath)
     {
@@ -279,49 +297,56 @@ public partial class MainWindow
         if (DataContext is not MainWindowViewModel vm)
             return;
 
-        var paths = e.DataTransfer.TryGetFiles()?
-            .Select(item => item.TryGetLocalPath())
-            .Where(path => path is not null)
-            .Select(path => path!)
-            .ToArray();
-
-        if (paths is not { Length: > 0 })
-            return;
-
-        e.Handled = true;
-
-        var first = paths[0];
-        if (Directory.Exists(first))
+        try
         {
-            if (await vm.ConfirmDiscardIfNeededAsync("현재 작업 중인 내용이 모두 사라집니다.\n폴더를 열까요?"))
-                await LoadFolderMediaAsync(vm, first);
-
-            return;
-        }
-
-        var extension = Path.GetExtension(first);
-        if (FolderMedia.ChartExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
-        {
-            await OpenChartPathAsync(vm, first);
-        }
-        else if (string.Equals(extension, ".ogg", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!await vm.LoadOggAsync(first))
-                await ConfirmWindow.ShowMessageAsync(this, $"OGG를 불러오지 못했습니다.\n\n{vm.LastErrorMessage}", "OGG 로드 실패");
-        }
-        else if (FolderMedia.VideoExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
-        {
-            vm.LoadVideo(first);
-        }
-        else if (string.Equals(extension, ".wav", StringComparison.OrdinalIgnoreCase))
-        {
-            var wavPaths = paths
-                .Where(p => string.Equals(Path.GetExtension(p), ".wav", StringComparison.OrdinalIgnoreCase))
+            var paths = e.DataTransfer.TryGetFiles()?
+                .Select(item => item.TryGetLocalPath())
+                .Where(path => path is not null)
+                .Select(path => path!)
                 .ToArray();
 
-            vm.AddWavs(wavPaths);
-            if (vm.LastErrorMessage is not null)
-                await ConfirmWindow.ShowMessageAsync(this, $"키음을 추가하지 못했습니다.\n\n{vm.LastErrorMessage}", "키음 추가 실패");
+            if (paths is not { Length: > 0 })
+                return;
+
+            e.Handled = true;
+
+            var first = paths[0];
+            if (Directory.Exists(first))
+            {
+                if (await vm.ConfirmDiscardIfNeededAsync("현재 작업 중인 내용이 모두 사라집니다.\n폴더를 열까요?"))
+                    await LoadFolderMediaAsync(vm, first);
+
+                return;
+            }
+
+            var extension = Path.GetExtension(first);
+            if (FolderMedia.ChartExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+            {
+                await OpenChartPathAsync(vm, first);
+            }
+            else if (string.Equals(extension, ".ogg", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!await vm.LoadOggAsync(first))
+                    await ConfirmWindow.ShowMessageAsync(this, $"OGG를 불러오지 못했습니다.\n\n{vm.LastErrorMessage}", "OGG 로드 실패");
+            }
+            else if (FolderMedia.VideoExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+            {
+                vm.LoadVideo(first);
+            }
+            else if (string.Equals(extension, ".wav", StringComparison.OrdinalIgnoreCase))
+            {
+                var wavPaths = paths
+                    .Where(p => string.Equals(Path.GetExtension(p), ".wav", StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+
+                vm.AddWavs(wavPaths);
+                if (vm.LastErrorMessage is not null)
+                    await ConfirmWindow.ShowMessageAsync(this, $"키음을 추가하지 못했습니다.\n\n{vm.LastErrorMessage}", "키음 추가 실패");
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write(ex, "WindowDrop");
         }
     }
 
@@ -342,6 +367,10 @@ public partial class MainWindow
             {
                 await ConfirmWindow.ShowMessageAsync(this, $"다시 열지 못했습니다.\n\n{vm.LastErrorMessage}", "열기 실패");
             }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write(ex, "WindowActivated");
         }
         finally
         {

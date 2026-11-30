@@ -25,20 +25,30 @@ public static class FolderMedia
     // 폴더와 이름이 같은 쪽이 그 곡의 본 파일일 가능성이 가장 높다.
     public static string? FindBestFile(string folderPath, IReadOnlyCollection<string> extensions)
     {
-        if (!Directory.Exists(folderPath))
+        if (string.IsNullOrWhiteSpace(folderPath))
             return null;
 
-        var folderName = new DirectoryInfo(folderPath).Name;
-        var candidates = Directory.EnumerateFiles(folderPath)
-            .Where(path => extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
-            .OrderBy(path => Path.GetFileName(path), StringComparer.CurrentCultureIgnoreCase)
-            .ToArray();
+        try
+        {
+            if (!Directory.Exists(folderPath))
+                return null;
 
-        if (candidates.Length == 0)
+            var folderName = new DirectoryInfo(folderPath).Name;
+            var candidates = Directory.EnumerateFiles(folderPath)
+                .Where(path => extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+                .OrderBy(path => Path.GetFileName(path), StringComparer.CurrentCultureIgnoreCase)
+                .ToArray();
+
+            if (candidates.Length == 0)
+                return null;
+
+            return candidates.FirstOrDefault(path =>
+                       string.Equals(Path.GetFileNameWithoutExtension(path), folderName, StringComparison.OrdinalIgnoreCase))
+                   ?? candidates[0];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
             return null;
-
-        return candidates.FirstOrDefault(path =>
-                   string.Equals(Path.GetFileNameWithoutExtension(path), folderName, StringComparison.OrdinalIgnoreCase))
-               ?? candidates[0];
+        }
     }
 }

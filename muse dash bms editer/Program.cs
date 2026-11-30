@@ -43,9 +43,7 @@ internal class Program
 
         try
         {
-            var startupPath = args.FirstOrDefault(IsChartFile) is { } matchedPath
-                ? Path.GetFullPath(matchedPath)
-                : null;
+            var startupPath = TryGetFullPath(args.FirstOrDefault(IsChartFile));
 
             using var mutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var createdNew);
             if (!createdNew && TryForwardToRunningInstance(startupPath))
@@ -103,9 +101,16 @@ internal class Program
                     using var readCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                     readCts.CancelAfter(TimeSpan.FromSeconds(2));
                     using var reader = new StreamReader(server, Encoding.UTF8, leaveOpen: true);
-                    var buffer = new char[4096];
-                    var charsRead = await reader.ReadAsync(buffer.AsMemory(0, buffer.Length), readCts.Token);
-                    var path = charsRead > 0 ? new string(buffer, 0, charsRead).Trim() : "";
+                    var sb = new StringBuilder();
+                    var buffer = new char[1024];
+                    while (sb.Length < 4096)
+                    {
+                        var charsRead = await reader.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, 4096 - sb.Length)), readCts.Token);
+                        if (charsRead <= 0)
+                            break;
+                        sb.Append(buffer, 0, charsRead);
+                    }
+                    var path = sb.ToString().Trim();
                     App.RaiseExternalOpenRequested(string.IsNullOrWhiteSpace(path) ? null : path);
                 }
                 catch (OperationCanceledException)
@@ -124,9 +129,35 @@ internal class Program
         }, cancellationToken);
     }
 
+    private static string? TryGetFullPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return null;
+
+        try
+        {
+            return Path.GetFullPath(path);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
+
     // 탐색기 연결로 넘어온 인자 중 실제 차트 파일만 골라낸다.
     private static bool IsChartFile(string path)
-        => File.Exists(path) && FileAssociation.Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+    {
+        try
+        {
+            return !string.IsNullOrWhiteSpace(path)
+                && File.Exists(path)
+                && FileAssociation.Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
 
     // Avalonia configuration, don't remove; also used by visual designer.
     public static AppBuilder BuildAvaloniaApp()

@@ -39,8 +39,10 @@ public static class OggPeakLoader
         if (count <= 0)
             return (0, 0);
 
-        var from = Math.Clamp((int)Math.Floor(startRatio * count), 0, count - 1);
-        var to = Math.Clamp((int)Math.Ceiling(endRatio * count), from + 1, count);
+        var safeStart = double.IsFinite(startRatio) ? startRatio : 0.0;
+        var safeEnd = double.IsFinite(endRatio) ? endRatio : 0.0;
+        var from = Math.Clamp((int)Math.Floor(safeStart * count), 0, count - 1);
+        var to = Math.Clamp((int)Math.Ceiling(safeEnd * count), from + 1, count);
         return (from, to);
     }
 
@@ -52,11 +54,14 @@ public static class OggPeakLoader
     // OggAudioPlayer 가 하는 일과 똑같은 일을 한 번 더 한 셈이라 로딩이 두 배 걸렸다.
     public static OggWaveform Load(OggAudioData data, double peaksPerSecond = 80.0)
     {
-        var durationSeconds = data.DurationSeconds;
-        var peakCount = Math.Clamp((int)(durationSeconds * peaksPerSecond), 32, 100000);
+        var durationSeconds = double.IsFinite(data.DurationSeconds) && data.DurationSeconds > 0 ? data.DurationSeconds : 0.0;
+        var safePps = double.IsFinite(peaksPerSecond) && peaksPerSecond > 0 ? peaksPerSecond : 80.0;
+        var peakCount = Math.Clamp((int)Math.Min(100000.0, durationSeconds * safePps), 32, 100000);
 
         var channels = data.Channels;
-        var totalFrames = data.FrameCount;
+        var samples = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(data.Pcm16.AsSpan());
+        var availableFrames = channels > 0 ? samples.Length / channels : 0;
+        var totalFrames = Math.Min(data.FrameCount, availableFrames);
 
         var peaks = new float[peakCount];
         var energies = new float[peakCount];
@@ -88,7 +93,6 @@ public static class OggPeakLoader
             maxInBucket = 0f;
         }
 
-        var samples = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(data.Pcm16.AsSpan());
         var nextBucketFrame = NextBucketStartFrame(0, peakCount, totalFrames);
 
         for (; frameIndex < totalFrames; frameIndex++)

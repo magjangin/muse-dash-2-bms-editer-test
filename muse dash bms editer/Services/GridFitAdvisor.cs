@@ -120,16 +120,25 @@ public static class GridFitAdvisor
     // audioOffsetSeconds: 음원을 타임라인에서 뒤로 미는 양. 음원 t 초는 타임라인 t + offset 초에 그려진다.
     public static Report Measure(IReadOnlyList<AudioAttack> attacks, ChartTimeline timeline, double audioOffsetSeconds)
     {
+        if (!double.IsFinite(audioOffsetSeconds))
+            return new Report(0, attacks.Count, Array.Empty<SectionShift>());
+
         var sums = new SortedDictionary<int, (double Re, double Im, double Weight, double UnitWeighted, int Count)>();
 
         foreach (var attack in attacks)
         {
+            if (!double.IsFinite(attack.Seconds) || !double.IsFinite(attack.Strength) || attack.Strength <= 0)
+                continue;
+
             var chartSeconds = attack.Seconds + audioOffsetSeconds;
-            if (chartSeconds <= 0)
+            if (!double.IsFinite(chartSeconds) || chartSeconds <= 0)
                 continue;
 
             // 가장 가까운 16분 격자선과 그 칸의 길이. 마디 길이(#xxx02)·변속도 타임라인이 처리한다.
             var position = timeline.MeasurePositionAt(chartSeconds);
+            if (!double.IsFinite(position) || position < 0 || position >= int.MaxValue)
+                continue;
+
             var measure = (int)Math.Floor(position);
             var split = Math.Max(1, (int)Math.Round(16 * timeline.GetMeasureLength(measure)));
             var nearest = measure + (Math.Round((position - measure) * split) / split);

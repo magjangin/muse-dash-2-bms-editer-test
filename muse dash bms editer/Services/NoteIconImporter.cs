@@ -160,7 +160,11 @@ public static class NoteIconImporter
         var written = 0;
         Directory.CreateDirectory(targetFolder);
 
-        var pngs = Directory.EnumerateFiles(sourceFolder, "*.png", SearchOption.AllDirectories).ToList();
+        var pngs = Directory.EnumerateFiles(sourceFolder, "*.png", new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+        }).ToList();
 
         written += ImportNotes(pngs, targetFolder, warnings, progress);
         written += ImportSimple(pngs, targetFolder, HeartNotePattern, n => $"00{n + 1:00}", new[] { "01", "04" }, "하트·음표", warnings);
@@ -234,7 +238,7 @@ public static class NoteIconImporter
                     continue;
                 }
 
-                File.Copy(file, Path.Combine(target, uid + ".png"), overwrite: true);
+                CopyWithRetry(file, Path.Combine(target, uid + ".png"));
                 written++;
             }
 
@@ -277,14 +281,14 @@ public static class NoteIconImporter
 
             if (sceneChange)
             {
-                File.Copy(file, Path.Combine(target, $"0004{number:00}.png"), overwrite: true);
+                CopyWithRetry(file, Path.Combine(target, $"0004{number:00}.png"));
                 written++;
                 continue;
             }
 
             foreach (var suffix in suffixes)
             {
-                File.Copy(file, Path.Combine(target, prefix(number) + suffix + ".png"), overwrite: true);
+                CopyWithRetry(file, Path.Combine(target, prefix(number) + suffix + ".png"));
                 written++;
             }
         }
@@ -456,10 +460,49 @@ public static class NoteIconImporter
         return true;
     }
 
+    private static void CopyWithRetry(string source, string destination)
+    {
+        EnsureNotReadOnly(destination);
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                File.Copy(source, destination, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (attempt < 2 && (ex is IOException or UnauthorizedAccessException))
+            {
+                EnsureNotReadOnly(destination);
+                System.Threading.Thread.Sleep((attempt + 1) * 30);
+            }
+        }
+    }
+
+    private static void EnsureNotReadOnly(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                var attr = File.GetAttributes(path);
+                if ((attr & FileAttributes.ReadOnly) != 0)
+                    File.SetAttributes(path, attr & ~FileAttributes.ReadOnly);
+            }
+        }
+        catch
+        {
+            // 속성 변경 실패 무시
+        }
+    }
+
     private static void SavePng(SKBitmap bitmap, string path)
     {
         using var image = SKImage.FromBitmap(bitmap);
         using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+        if (data is null)
+            return;
+
+        EnsureNotReadOnly(path);
         using var stream = File.Create(path);
         data.SaveTo(stream);
     }
