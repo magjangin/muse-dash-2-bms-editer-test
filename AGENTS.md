@@ -183,7 +183,13 @@ muse dash bms editer/
 
 ## 7. 검증 현황 & 문서 점검 체크리스트
 
-* **현재 버전**: v0.2.5 (`.csproj` 의 `Version`, 원본 뮤즈 대시 1 에디터는 v0.2.2). **테스트 527개 전부 통과** (2026-12-01, `dotnet test "muse dash bms editer.slnx"`). 원본은 `upstream/main` v0.2.1 코드 패치(`ce4c383`, `770cd7f`)까지 통합 및 포크 사양 유지.
+* **현재 버전**: v0.2.6 (`.csproj` 의 `Version`, 원본 뮤즈 대시 1 에디터는 v0.2.2). **테스트 534개 전부 통과** (2026-12-01, `dotnet test "muse dash bms editer.slnx"`). 원본은 `upstream/main` v0.2.1 코드 패치(`ce4c383`, `770cd7f`)까지 통합 및 포크 사양 유지.
+  - **v0.2.6 주요 보강**:
+    - **오디오 수명주기 & 경합 해결**: `MainWindowViewModel.ClearAudio()` 신설로 `_oggLoadGeneration` 무효화 및 앞 곡 파형·음원 상태 완전 초기화. `NewFileAsync`, `LoadFolderAudioAndVideoAsync`(OGG 없는 차트 열기 시 앞 곡 잔류 U-7 해결), `OpenCompanionMediaAsync`(OGG 없는 차트 다운믹스 시) 일관 적용.
+    - **다운믹스·히스토리 대소문자 일관성**: `MainWindowViewModel.Downmix`와 `MainWindowViewModel.History.TakeSnapshot`의 임시 `WavTable` 사전에 `StringComparer.OrdinalIgnoreCase` 적용, `Path.GetDirectoryName(...) ?? ""` null 가드 추가.
+    - **UI 재진입·포인터 캡처·스트림·`async void` 예외 격리**: `MainWindow` 아이콘 로드 `using` 스트림 해제, `OnWindowClosing` 중복 확인창 `_isClosingPromptOpen` 가드, `NoteGridControl`·`OggWaveformControl`·`EditorSurface`의 `PointerCaptureLost` 시 드래그/스크럽 고착 해제, `NoteGridControl` 0픽셀/0폭 나누기 가드, `MainWindow.Files`·`MainWindow.Tools`·`MainWindow` 모든 `async void` 핸들러 예외 `CrashLog` 격리.
+    - **서비스 경계 안전성**: `NoteIconImage`/`NoteIconPixels.Clean` 버퍼 크기·치수 가드, `WavKey.Format` 0폭·음수 방어, `SceneWavResolver.ResolveToggle` `int.TryParse` 안전 파싱, `BmsParser.BuildFileNameIndex` 루트 열거 예외 격리.
+    - **AuditV026Tests(7개) 포함 총 534개 단위 테스트 100% 통과**.
   - **v0.2.5 주요 보강**:
     - **업스트림 v0.2.0·v0.2.1 통합**:
       - 키음 믹서 Fast Path(`KeySoundPlayer.MixOneBuffer` gain 0 스킵 / gain 256 시프트 생략), 대량 컬렉션 사전 할당(`BulkObservableCollection.EnsureCapacity`), 정수 마디 우선 정렬(`MainWindowViewModel.Editing.GetSortedNotes`), `BmsWriter.Lcm`/`Gcd` 음수·0 가드, `PreciseBpmDetector.Magnitude` 회전자 정규화 0 나누기 가드.

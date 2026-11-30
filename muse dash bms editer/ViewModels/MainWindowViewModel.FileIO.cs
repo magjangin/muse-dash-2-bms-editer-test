@@ -78,7 +78,8 @@ public sealed partial class MainWindowViewModel
         }
         catch (Exception ex)
         {
-            LastErrorMessage = ex.Message;
+            if (generation == _oggLoadGeneration)
+                LastErrorMessage = ex.Message;
             System.Diagnostics.Debug.WriteLine($"OGG 로드 실패: {ex.Message}");
             return false;
         }
@@ -124,13 +125,10 @@ public sealed partial class MainWindowViewModel
         VideoFileName = null;
     }
 
-    [RelayCommand]
-    private async Task NewFileAsync()
+    public void ClearAudio()
     {
-        if (!await ConfirmDiscardIfNeededAsync("현재 작업 중인 내용이 모두 사라집니다.\n새로 만들까요?"))
-            return;
-
-        // 재생 중이던 배경 음원을 먼저 정리한다.
+        _oggLoadGeneration++;
+        IsLoadingOgg = false;
         StopPlayback(resetCursor: true);
         _audioPlayer?.Dispose();
         _audioPlayer = null;
@@ -140,6 +138,16 @@ public sealed partial class MainWindowViewModel
         AutoBpmText = AutoBpmNoAudioText;
         SetAudioAttacks([]);
         OggDurationSeconds = 0;
+    }
+
+    [RelayCommand]
+    private async Task NewFileAsync()
+    {
+        if (!await ConfirmDiscardIfNeededAsync("현재 작업 중인 내용이 모두 사라집니다.\n새로 만들까요?"))
+            return;
+
+        // 재생 중이던 배경 음원과 대기 중이던 비동기 음원 로드를 먼저 정리한다.
+        ClearAudio();
         ClearVideo();
 
         // 곡 길이가 0이 된 뒤에 초기화해야 UpdateMeasureCountFromAudio가 덮어쓰지 않는다.

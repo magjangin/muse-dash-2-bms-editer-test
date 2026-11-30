@@ -292,7 +292,12 @@ public sealed partial class SceneWavResolver
             return null;
         }
 
-        var number = int.Parse(targetScene, CultureInfo.InvariantCulture);
+        if (!int.TryParse(targetScene, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+        {
+            failure = $"올바르지 않은 씬 번호입니다: {targetScene}";
+            return null;
+        }
+
         var text = $"씬 전환 wav 폴더\\{targetUid}_{number}번 씬 전환_dt0.wav";
         var newKey = AddDefinition(text, Path.Combine(_chartFolder, text), isPathGuessed: false);
         if (newKey is null)

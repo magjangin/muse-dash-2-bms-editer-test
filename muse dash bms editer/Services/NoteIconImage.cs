@@ -16,6 +16,9 @@ internal static class NoteIconImage
     public static Bitmap? Prepare(Bitmap source, bool bodyOnly = false)
     {
         var size = source.PixelSize;
+        if (size.Width <= 0 || size.Height <= 0)
+            return null;
+
         using var bitmap = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
         byte[] pixels;
         int stride;
@@ -63,6 +66,12 @@ public static class NoteIconPixels
     // bodyOnly 이면 줄처럼 가는 부분을 모두 지우고 굵은 몸통만 남긴다(해머).
     public static (byte[] Pixels, int Width, int Height)? Clean(byte[] bgra, int width, int height, int stride, bool bodyOnly = false)
     {
+        if (bgra is null || width <= 0 || height <= 0 || stride < width * 4
+            || bgra.Length < ((long)(height - 1) * stride) + ((long)width * 4))
+        {
+            return null;
+        }
+
         var alpha = new byte[width * height];
         var colors = new byte[width * height * 4];
 

@@ -95,7 +95,7 @@ public sealed partial class MainWindowViewModel
         }
 
         // 원본 WAV는 BGM에서도 참조할 수 있으므로 보존하고, 뮤즈 대시 노트 정의는 빈 번호에 새로 적는다.
-        var targetWavs = new Dictionary<string, string>(parsedSource.Chart.WavTable);
+        var targetWavs = new Dictionary<string, string>(parsedSource.Chart.WavTable, StringComparer.OrdinalIgnoreCase);
         var keys = MuseDashKeyResolver.CreateDefinitions(
             targetWavs, WavKey.WidthOf(parsedSource.Chart), out var keyFailure, KeyboardImportSpeed);
 
@@ -119,7 +119,7 @@ public sealed partial class MainWindowViewModel
 
         // 원본 폴더의 음원·영상도 같이 연다. 원본 차트는 그 음원에 맞춰 만든 것이라
         // 열자마자 뼈대를 곡에 맞춰 들어 볼 수 있다. (폴더 열기와 같은 규칙: FolderMedia)
-        var media = await OpenCompanionMediaAsync(Path.GetDirectoryName(filePath)!);
+        var media = await OpenCompanionMediaAsync(Path.GetDirectoryName(filePath) ?? "");
 
         LastErrorMessage = null;
         return result.Report with
@@ -146,6 +146,10 @@ public sealed partial class MainWindowViewModel
                 audio = Path.GetFileName(audioPath);
             else
                 warning = $"음원 {Path.GetFileName(audioPath)} 을(를) 열지 못했습니다. {LastErrorMessage}";
+        }
+        else
+        {
+            ClearAudio();
         }
 
         var videoPath = FolderMedia.FindBestFile(folder, FolderMedia.VideoExtensions);
@@ -186,7 +190,7 @@ public sealed partial class MainWindowViewModel
         IReadOnlyDictionary<string, string> targetWavs,
         DownmixResult result)
     {
-        var folder = Path.GetDirectoryName(sourcePath)!;
+        var folder = Path.GetDirectoryName(sourcePath) ?? "";
 
         _history.UpdateBaselineDocument(TakeSnapshot("", includeDocument: true).Document!);
         _isRestoringHistory = true;
@@ -200,7 +204,9 @@ public sealed partial class MainWindowViewModel
             foreach (var (key, text) in targetWavs)
                 Chart.WavTable[key] = Path.IsPathRooted(text) ? text : Path.Combine(folder, text);
 
-            var originalWavs = parsedSource.WavItems.GroupBy(w => w.Key).ToDictionary(g => g.Key, g => g.Last());
+            var originalWavs = parsedSource.WavItems
+                .GroupBy(w => w.Key, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.Last(), StringComparer.OrdinalIgnoreCase);
             WavList.ReplaceAll(targetWavs.Select(pair => originalWavs.TryGetValue(pair.Key, out var original)
                 ? CloneWav(original)
                 : new BmsWavItem

@@ -135,7 +135,7 @@ public sealed partial class MainWindowViewModel
         var selected = CurrentSelectionIndices();
 
         _wavSnapshotCache ??= WavList.Select(CloneWav).ToArray();
-        _wavTableSnapshotCache ??= new Dictionary<string, string>(Chart.WavTable);
+        _wavTableSnapshotCache ??= new Dictionary<string, string>(Chart.WavTable, StringComparer.OrdinalIgnoreCase);
 
         BmsChart? document = null;
         if (includeDocument)

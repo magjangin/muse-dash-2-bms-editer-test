@@ -52,6 +52,12 @@ public static class WavKey
     // 정해진 자릿수에 맞춰 키 문자열을 만든다. ("01", "001")
     public static string Format(int value, int width)
     {
+        if (width <= 0)
+            return string.Empty;
+
+        if (value < 0)
+            value = 0;
+
         var chars = new char[width];
         for (var i = width - 1; i >= 0; i--)
         {

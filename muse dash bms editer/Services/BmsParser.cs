@@ -551,15 +551,22 @@ public static partial class BmsParser
         };
 
         var scanned = 0;
-        foreach (var path in Directory.EnumerateFiles(directory, "*", options))
+        try
         {
-            if (++scanned > MaxMediaSearchFiles)
-                break;
+            foreach (var path in Directory.EnumerateFiles(directory, "*", options))
+            {
+                if (++scanned > MaxMediaSearchFiles)
+                    break;
 
-            var fileName = Path.GetFileName(path);
-            var isTopLevel = string.Equals(Path.GetDirectoryName(path), directory, StringComparison.OrdinalIgnoreCase);
-            if (!index.ContainsKey(fileName) || isTopLevel)
-                index[fileName] = path;
+                var fileName = Path.GetFileName(path);
+                var isTopLevel = string.Equals(Path.GetDirectoryName(path), directory, StringComparison.OrdinalIgnoreCase);
+                if (!index.ContainsKey(fileName) || isTopLevel)
+                    index[fileName] = path;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // 루트 폴더 접근 자체가 거부되어도 차트 파싱을 중단하지 않는다.
         }
 
         return index;

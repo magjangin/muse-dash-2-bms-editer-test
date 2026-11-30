@@ -48,6 +48,7 @@ public sealed class OggWaveformControl : TimelineControlBase
         PointerPressed += OnPointerPressed;
         PointerMoved += OnPointerMoved;
         PointerReleased += OnPointerReleased;
+        PointerCaptureLost += (_, _) => _isScrubbing = false;
     }
 
     protected override Size MeasureOverride(Size availableSize)
