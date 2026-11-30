@@ -26,23 +26,30 @@ public partial class MainWindow
             if (DataContext is not MainWindowViewModel vm)
                 return;
 
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            try
             {
-                Title = "OGG 파일 선택",
-                AllowMultiple = false,
-                FileTypeFilter = new[]
+                var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
                 {
-                    new FilePickerFileType("OGG 오디오") { Patterns = new[] { "*.ogg" } },
-                },
-            });
+                    Title = "OGG 파일 선택",
+                    AllowMultiple = false,
+                    FileTypeFilter = new[]
+                    {
+                        new FilePickerFileType("OGG 오디오") { Patterns = new[] { "*.ogg" } },
+                    },
+                });
 
-            var path = files.FirstOrDefault()?.TryGetLocalPath();
-            if (path is null)
-                return;
+                var path = files.FirstOrDefault()?.TryGetLocalPath();
+                if (path is null)
+                    return;
 
-            // 실패해도 이미 물려 있던 음원은 그대로 남는다. 사유만 알려준다.
-            if (!await vm.LoadOggAsync(path))
-                await ConfirmWindow.ShowMessageAsync(this, $"OGG를 불러오지 못했습니다.\n\n{vm.LastErrorMessage}", "OGG 로드 실패");
+                // 실패해도 이미 물려 있던 음원은 그대로 남는다. 사유만 알려준다.
+                if (!await vm.LoadOggAsync(path))
+                    await ConfirmWindow.ShowMessageAsync(this, $"OGG를 불러오지 못했습니다.\n\n{vm.LastErrorMessage}", "OGG 로드 실패");
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write(ex, "LoadOgg");
+            }
         }
 
         private async void OnLoadVideoClick(object? sender, RoutedEventArgs e)
@@ -50,21 +57,28 @@ public partial class MainWindow
             if (DataContext is not MainWindowViewModel vm)
                 return;
 
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            try
             {
-                Title = "비디오 파일 선택",
-                AllowMultiple = false,
-                FileTypeFilter = new[]
+                var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
                 {
-                    new FilePickerFileType("비디오 파일") { Patterns = new[] { "*.mp4", "*.webm", "*.mov", "*.avi", "*.mkv" } },
-                },
-            });
+                    Title = "비디오 파일 선택",
+                    AllowMultiple = false,
+                    FileTypeFilter = new[]
+                    {
+                        new FilePickerFileType("비디오 파일") { Patterns = new[] { "*.mp4", "*.webm", "*.mov", "*.avi", "*.mkv" } },
+                    },
+                });
 
-            var path = files.FirstOrDefault()?.TryGetLocalPath();
-            if (path is null)
-                return;
+                var path = files.FirstOrDefault()?.TryGetLocalPath();
+                if (path is null)
+                    return;
 
-            vm.LoadVideo(path);
+                vm.LoadVideo(path);
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write(ex, "LoadVideo");
+            }
         }
 
         private async void OnOpenFolderClick(object? sender, RoutedEventArgs e)
@@ -72,22 +86,29 @@ public partial class MainWindow
             if (DataContext is not MainWindowViewModel vm)
                 return;
 
-            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            try
             {
-                Title = "BMS 폴더 선택",
-                AllowMultiple = false,
-            });
+                var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+                {
+                    Title = "BMS 폴더 선택",
+                    AllowMultiple = false,
+                });
 
-            var folderPath = folders.FirstOrDefault()?.TryGetLocalPath();
-            if (folderPath is null || !Directory.Exists(folderPath))
-                return;
+                var folderPath = folders.FirstOrDefault()?.TryGetLocalPath();
+                if (folderPath is null || !Directory.Exists(folderPath))
+                    return;
 
-            // 확인은 **고를 것을 다 고른 뒤에** 받는다. 먼저 물으면, 선택을 취소해도
-            // 이미 "버리시겠습니까"에 답한 뒤라 사용자만 헷갈린다.
-            if (!await vm.ConfirmDiscardIfNeededAsync("현재 작업 중인 내용이 모두 사라집니다.\n폴더를 열까요?"))
-                return;
+                // 확인은 **고를 것을 다 고른 뒤에** 받는다. 먼저 물으면, 선택을 취소해도
+                // 이미 "버리시겠습니까"에 답한 뒤라 사용자만 헷갈린다.
+                if (!await vm.ConfirmDiscardIfNeededAsync("현재 작업 중인 내용이 모두 사라집니다.\n폴더를 열까요?"))
+                    return;
 
-            await LoadFolderMediaAsync(vm, folderPath);
+                await LoadFolderMediaAsync(vm, folderPath);
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write(ex, "OpenFolder");
+            }
         }
 
         private void OnClearVideoClick(object? sender, RoutedEventArgs e)
@@ -101,21 +122,28 @@ public partial class MainWindow
             if (DataContext is not MainWindowViewModel vm)
                 return;
 
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            try
             {
-                Title = "BMS 파일 선택",
-                AllowMultiple = false,
-                FileTypeFilter = new[]
+                var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
                 {
-                    new FilePickerFileType("BMS 차트 파일") { Patterns = new[] { "*.bms", "*.bme", "*.bml" } },
-                },
-            });
+                    Title = "BMS 파일 선택",
+                    AllowMultiple = false,
+                    FileTypeFilter = new[]
+                    {
+                        new FilePickerFileType("BMS 차트 파일") { Patterns = new[] { "*.bms", "*.bme", "*.bml" } },
+                    },
+                });
 
-            var path = files.FirstOrDefault()?.TryGetLocalPath();
-            if (path is null)
-                return;
+                var path = files.FirstOrDefault()?.TryGetLocalPath();
+                if (path is null)
+                    return;
 
-            await OpenChartPathAsync(vm, path);
+                await OpenChartPathAsync(vm, path);
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write(ex, "OpenFile");
+            }
         }
 
         // 파일 메뉴·최근 파일·끌어다 놓기가 같이 쓴다.
@@ -172,7 +200,6 @@ public partial class MainWindow
             try
             {
                 FileAssociation.Register(exePath);
-                ShellNotify.AssociationsChanged();
             }
             catch (Exception ex)
             {
@@ -195,7 +222,6 @@ public partial class MainWindow
             try
             {
                 FileAssociation.Unregister();
-                ShellNotify.AssociationsChanged();
             }
             catch (Exception ex)
             {
@@ -228,31 +254,38 @@ public partial class MainWindow
             if (DataContext is not MainWindowViewModel vm)
                 return;
 
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            try
             {
-                Title = "가져올 건반 BMS 선택",
-                AllowMultiple = false,
-                FileTypeFilter = new[]
+                var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
                 {
-                    new FilePickerFileType("BMS 차트 파일") { Patterns = new[] { "*.bms", "*.bme", "*.bml", "*.pms" } },
-                },
-            });
+                    Title = "가져올 건반 BMS 선택",
+                    AllowMultiple = false,
+                    FileTypeFilter = new[]
+                    {
+                        new FilePickerFileType("BMS 차트 파일") { Patterns = new[] { "*.bms", "*.bme", "*.bml", "*.pms" } },
+                    },
+                });
 
-            var path = files.FirstOrDefault()?.TryGetLocalPath();
-            if (path is null)
-                return;
+                var path = files.FirstOrDefault()?.TryGetLocalPath();
+                if (path is null)
+                    return;
 
-            var report = await vm.ImportKeyboardChartAsync(path);
-            if (report is null)
-            {
-                // 사용자가 확인 창에서 취소한 경우에는 알릴 것이 없다.
-                if (vm.LastErrorMessage is { } message)
-                    await ConfirmWindow.ShowMessageAsync(this, message, "가져오기 실패");
+                var report = await vm.ImportKeyboardChartAsync(path);
+                if (report is null)
+                {
+                    // 사용자가 확인 창에서 취소한 경우에는 알릴 것이 없다.
+                    if (vm.LastErrorMessage is { } message)
+                        await ConfirmWindow.ShowMessageAsync(this, message, "가져오기 실패");
 
-                return;
+                    return;
+                }
+
+                await ConfirmWindow.ShowMessageAsync(this, vm.DescribeDownmixReport(report), "가져오기 완료");
             }
-
-            await ConfirmWindow.ShowMessageAsync(this, vm.DescribeDownmixReport(report), "가져오기 완료");
+            catch (Exception ex)
+            {
+                CrashLog.Write(ex, "ImportKeyboardChart");
+            }
         }
 
         private async void OnSaveFileClick(object? sender, RoutedEventArgs e)
@@ -260,11 +293,18 @@ public partial class MainWindow
             if (DataContext is not MainWindowViewModel vm)
                 return;
 
-            var path = vm.CurrentFilePath ?? await PickSavePathAsync(vm);
-            if (path is null)
-                return;
+            try
+            {
+                var path = vm.CurrentFilePath ?? await PickSavePathAsync(vm);
+                if (path is null)
+                    return;
 
-            await SaveAndReportAsync(vm, path);
+                await SaveAndReportAsync(vm, path);
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write(ex, "SaveFile");
+            }
         }
 
         private async void OnSaveFileAsClick(object? sender, RoutedEventArgs e)
@@ -272,11 +312,18 @@ public partial class MainWindow
             if (DataContext is not MainWindowViewModel vm)
                 return;
 
-            var path = await PickSavePathAsync(vm);
-            if (path is null)
-                return;
+            try
+            {
+                var path = await PickSavePathAsync(vm);
+                if (path is null)
+                    return;
 
-            await SaveAndReportAsync(vm, path);
+                await SaveAndReportAsync(vm, path);
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write(ex, "SaveFileAs");
+            }
         }
 
         // 저장은 조용히 실패하면 안 된다. 실패하면 사유까지 보여준다.
@@ -370,8 +417,15 @@ public partial class MainWindow
         private async Task LoadFolderAudioAndVideoAsync(MainWindowViewModel vm, string folderPath)
         {
             var oggPath = FolderMedia.FindBestFile(folderPath, FolderMedia.AudioExtensions);
-            if (oggPath is not null && !await vm.LoadOggAsync(oggPath))
-                await ConfirmWindow.ShowMessageAsync(this, $"OGG를 불러오지 못했습니다.\n\n{vm.LastErrorMessage}", "OGG 로드 실패");
+            if (oggPath is not null)
+            {
+                if (!await vm.LoadOggAsync(oggPath))
+                    await ConfirmWindow.ShowMessageAsync(this, $"OGG를 불러오지 못했습니다.\n\n{vm.LastErrorMessage}", "OGG 로드 실패");
+            }
+            else
+            {
+                vm.ClearAudio();
+            }
 
             var videoPath = FolderMedia.FindBestFile(folderPath, FolderMedia.VideoExtensions);
             if (videoPath is not null)
@@ -385,29 +439,36 @@ public partial class MainWindow
             if (DataContext is not MainWindowViewModel vm)
                 return;
 
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            try
             {
-                Title = "키음 파일 선택",
-                AllowMultiple = true,
-                FileTypeFilter = new[]
+                var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
                 {
-                    new FilePickerFileType("키음 오디오") { Patterns = new[] { "*.wav", "*.ogg" } },
-                },
-            });
+                    Title = "키음 파일 선택",
+                    AllowMultiple = true,
+                    FileTypeFilter = new[]
+                    {
+                        new FilePickerFileType("키음 오디오") { Patterns = new[] { "*.wav", "*.ogg" } },
+                    },
+                });
 
-            var paths = files
-                .Select(f => f.TryGetLocalPath())
-                .Where(p => p is not null)
-                .Select(p => p!)
-                .ToArray();
+                var paths = files
+                    .Select(f => f.TryGetLocalPath())
+                    .Where(p => p is not null)
+                    .Select(p => p!)
+                    .ToArray();
 
-            if (paths.Length == 0)
-                return;
+                if (paths.Length == 0)
+                    return;
 
-            // 예전에는 실패해도 아무 표시가 없어서, 키음이 한도를 넘으면 조용히 아무 일도 안 났다.
-            vm.AddWavs(paths);
-            if (vm.LastErrorMessage is not null)
-                await ConfirmWindow.ShowMessageAsync(this, $"키음을 추가하지 못했습니다.\n\n{vm.LastErrorMessage}", "키음 추가 실패");
+                // 예전에는 실패해도 아무 표시가 없어서, 키음이 한도를 넘으면 조용히 아무 일도 안 났다.
+                vm.AddWavs(paths);
+                if (vm.LastErrorMessage is not null)
+                    await ConfirmWindow.ShowMessageAsync(this, $"키음을 추가하지 못했습니다.\n\n{vm.LastErrorMessage}", "키음 추가 실패");
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write(ex, "AddWav");
+            }
         }
 
         // 목록을 마우스로 골랐으면 키 입력을 격자로 돌려준다.

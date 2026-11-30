@@ -47,6 +47,7 @@ public partial class MainWindow : Window
             // 목록 항목이 이벤트를 소비해도 받아야 한다.
             WavListBox.AddHandler(PointerReleasedEvent, OnWavListPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
             EditorScrollViewer.AddHandler(PointerWheelChangedEvent, OnEditorWheelTunnel, RoutingStrategies.Tunnel);
+            EditorSurface.PointerCaptureLost += (_, _) => _isSurfaceScrubbing = false;
             UpdateEditorOrientation();
             UpdateWindowTitle();
 
@@ -59,7 +60,10 @@ public partial class MainWindow : Window
                 var assemblyName = typeof(MainWindow).Assembly.GetName().Name;
                 var iconUri = new Uri($"avares://{assemblyName}/Assets/{iconFile}");
                 if (Avalonia.Platform.AssetLoader.Exists(iconUri))
-                    Icon = new WindowIcon(Avalonia.Platform.AssetLoader.Open(iconUri));
+                {
+                    using var iconStream = Avalonia.Platform.AssetLoader.Open(iconUri);
+                    Icon = new WindowIcon(iconStream);
+                }
             }
             catch
             {
@@ -93,8 +97,17 @@ public partial class MainWindow : Window
             }
         }
 
-        private async void OnUserMessageRequested(string message) =>
-            await ConfirmWindow.ShowMessageAsync(this, message, "알림");
+        private async void OnUserMessageRequested(string message)
+        {
+            try
+            {
+                await ConfirmWindow.ShowMessageAsync(this, message, "알림");
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write(ex, "UserMessage");
+            }
+        }
 
         // 창을 닫을 때 저장 안 한 작업이 사라지지 않게 막는다.
         //
@@ -102,6 +115,7 @@ public partial class MainWindow : Window
         // Closing 은 await 할 수 없으므로, 일단 닫기를 취소하고 물어본 뒤
         // 사용자가 정말 닫겠다고 하면 그때 다시 Close() 한다.
         private bool _isClosingConfirmed;
+        private bool _isClosingPromptOpen;
 
         private async void OnWindowClosing(object? sender, WindowClosingEventArgs e)
         {
@@ -112,38 +126,53 @@ public partial class MainWindow : Window
 
             e.Cancel = true;
 
-            var name = vm.CurrentFilePath is { } path ? Path.GetFileName(path) : "제목 없음";
-            var choice = await ConfirmWindow.ShowThreeWayAsync(
-                this,
-                $"'{name}' 의 바뀐 내용을 저장하지 않았습니다.\n\n저장하고 닫을까요?",
-                confirmText: "저장하고 닫기",
-                alternateText: "저장 안 함",
-                title: "종료");
+            if (_isClosingPromptOpen)
+                return;
 
-            switch (choice)
+            _isClosingPromptOpen = true;
+            try
             {
-                case ConfirmChoice.Cancel:
-                    return;
+                var name = vm.CurrentFilePath is { } path ? Path.GetFileName(path) : "제목 없음";
+                var choice = await ConfirmWindow.ShowThreeWayAsync(
+                    this,
+                    $"'{name}' 의 바뀐 내용을 저장하지 않았습니다.\n\n저장하고 닫을까요?",
+                    confirmText: "저장하고 닫기",
+                    alternateText: "저장 안 함",
+                    title: "종료");
 
-                case ConfirmChoice.Confirm:
-                    var savePath = vm.CurrentFilePath ?? await PickSavePathAsync(vm);
-                    if (savePath is null || !await EnsureMayOverwriteAsync(vm, savePath))
+                switch (choice)
+                {
+                    case ConfirmChoice.Cancel:
                         return;
 
-                    if (!vm.SaveBms(savePath))
-                    {
-                        await ConfirmWindow.ShowMessageAsync(
-                            this, $"저장하지 못했습니다. 창을 닫지 않았습니다.\n\n{vm.LastErrorMessage}", "저장 실패");
-                        return;
-                    }
-                    break;
+                    case ConfirmChoice.Confirm:
+                        var savePath = vm.CurrentFilePath ?? await PickSavePathAsync(vm);
+                        if (savePath is null || !await EnsureMayOverwriteAsync(vm, savePath))
+                            return;
+
+                        if (!vm.SaveBms(savePath))
+                        {
+                            await ConfirmWindow.ShowMessageAsync(
+                                this, $"저장하지 못했습니다. 창을 닫지 않았습니다.\n\n{vm.LastErrorMessage}", "저장 실패");
+                            return;
+                        }
+                        break;
+                }
+
+                // "저장 안 함"을 고른 작업을 다음 실행에서 복구하라고 묻지 않는다.
+                vm.DiscardAutoSave();
+
+                _isClosingConfirmed = true;
+                Close();
             }
-
-            // "저장 안 함"을 고른 작업을 다음 실행에서 복구하라고 묻지 않는다.
-            vm.DiscardAutoSave();
-
-            _isClosingConfirmed = true;
-            Close();
+            catch (Exception ex)
+            {
+                CrashLog.Write(ex, "WindowClosing");
+            }
+            finally
+            {
+                _isClosingPromptOpen = false;
+            }
         }
 
         private void UpdateWindowTitle()

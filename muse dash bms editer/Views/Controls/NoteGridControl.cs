@@ -343,6 +343,18 @@ public sealed class NoteGridControl : TimelineControlBase
         PointerPressed += OnPointerPressed;
         PointerMoved += OnPointerMovedForSelection;
         PointerReleased += OnPointerReleased;
+        PointerCaptureLost += OnPointerCaptureLost;
+    }
+
+    private void OnPointerCaptureLost(object? sender, Avalonia.Input.PointerCaptureLostEventArgs e)
+    {
+        if (_dragStartPoint is null && _dragCurrentPoint is null)
+            return;
+
+        _dragStartPoint = null;
+        _dragCurrentPoint = null;
+        _isAdditiveDrag = false;
+        InvalidateOverlay();
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -367,7 +379,11 @@ public sealed class NoteGridControl : TimelineControlBase
     {
         var size = Math.Min(diameter * icon.Scale, laneThickness - 2);
         var image = icon.Image;
-        var scale = size / Math.Max(image.PixelSize.Width, image.PixelSize.Height);
+        var maxDim = Math.Max(image.PixelSize.Width, image.PixelSize.Height);
+        if (maxDim <= 0 || size <= 0)
+            return;
+
+        var scale = size / maxDim;
         var width = image.PixelSize.Width * scale;
         var height = image.PixelSize.Height * scale;
 
@@ -941,7 +957,7 @@ public sealed class NoteGridControl : TimelineControlBase
 
         var laneThickness = LaneWidth * HorizontalZoom;
         var timelineLength = GetTimelineHeight();
-        if (timelineLength <= 0)
+        if (laneThickness <= 0 || timelineLength <= 0)
             return;
 
         var thicknessPos = IsHorizontalView ? point.Position.Y : point.Position.X;
@@ -1037,7 +1053,7 @@ public sealed class NoteGridControl : TimelineControlBase
 
         var laneThickness = LaneWidth * HorizontalZoom;
         var timelineLength = GetTimelineHeight();
-        if (timelineLength <= 0)
+        if (laneThickness <= 0 || timelineLength <= 0)
             return;
         var selectionRect = NormalizedRect(dragStart, dragEnd).Inflate(2);
         var axis = CaptureAxis(timelineLength);
