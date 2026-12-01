@@ -473,7 +473,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _audioPlayer?.Dispose();
         _keySoundPlayer.Dispose();
 
-        // 진행 중인 그림 읽기의 결과는 버린다.
+        // 진행 중인 비동기 음원 및 그림 읽기의 결과는 버린다.
+        _oggLoadGeneration++;
+        IsLoadingOgg = false;
         _noteIconGeneration++;
         _noteIconCatalog.Dispose();
         DisposeRetiredNoteIconCatalogs();

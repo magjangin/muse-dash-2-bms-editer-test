@@ -24,6 +24,9 @@ public sealed partial class MainWindowViewModel
     // "노트 그림 가져오기" 뒤에 호출한다. 이미 읽어 둔 그림을 버리고 폴더에서 다시 읽는다.
     public void ReloadNoteIcons()
     {
+        if (_disposed)
+            return;
+
         // 지금 화면에 걸린 그림을 먼저 닫으면, 새 그림이 올 때까지의 렌더가 닫힌 비트맵을 집는다.
         _retiredNoteIconCatalogs.Add(_noteIconCatalog);
         _noteIconCatalog = new NoteIconCatalog(NoteIconCatalog.DefaultFolder, NoteIconImporter.UserFolder);
@@ -40,6 +43,9 @@ public sealed partial class MainWindowViewModel
     // 그림이 오기 전까지 노트는 단색으로 그려지다가 준비되는 대로 그림으로 바뀐다.
     private async void RefreshNoteIcons()
     {
+        if (_disposed)
+            return;
+
         var generation = ++_noteIconGeneration;
         var catalog = _noteIconCatalog;
         var table = Chart.WavTable.ToArray();
@@ -55,13 +61,20 @@ public sealed partial class MainWindowViewModel
             return;
         }
 
-        // 그사이 키음 표가 또 바뀌었다. 뒤에 시작한 쪽이 결과를 넣는다.
-        if (generation != _noteIconGeneration)
+        // 그사이 키음 표가 또 바뀌었거나 창이 닫혔다. 뒤에 시작한 쪽이 결과를 넣는다.
+        if (_disposed || generation != _noteIconGeneration)
             return;
 
-        _noteIcons = icons;
-        OnPropertyChanged(nameof(NoteIcons));
-        DisposeRetiredNoteIconCatalogs();
+        try
+        {
+            _noteIcons = icons;
+            OnPropertyChanged(nameof(NoteIcons));
+            DisposeRetiredNoteIconCatalogs();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"노트 그림 반영 실패: {ex.Message}");
+        }
     }
 
     private void DisposeRetiredNoteIconCatalogs()
@@ -226,6 +239,9 @@ public sealed partial class MainWindowViewModel
             ? Timeline.SecondsAt(measurePosition) / OggDurationSeconds
             : measurePosition / Math.Max(1, MeasureCount);
 
+        if (!double.IsFinite(ratio))
+            return;
+
         ScrollToRatioRequested?.Invoke(Math.Clamp(ratio, 0, 1));
     }
 
@@ -272,13 +288,14 @@ public sealed partial class MainWindowViewModel
 
         foreach (var note in notes)
         {
-            var targetMeasure = note.Measure + measureOffset;
-            if (targetMeasure < 0 || targetMeasure >= MeasureCount)
+            long targetMeasureLong = (long)note.Measure + measureOffset;
+            if (targetMeasureLong < 0 || targetMeasureLong >= MeasureCount)
             {
                 outOfRange++;
                 continue;
             }
 
+            var targetMeasure = (int)targetMeasureLong;
             if (!occupied.Add(ToSlotKey(note.LaneId, targetMeasure, note.Position)))
             {
                 blocked++;
@@ -313,7 +330,7 @@ public sealed partial class MainWindowViewModel
     // BMS 위치는 최대 1/1920(≈0.00052) 간격이라 서로 다른 자리가 같은 칸에 들어가지 않고,
     // double 오차로 미세하게 다른 같은 자리는 하나로 묶인다.
     private static (string, int, long) ToSlotKey(string laneId, int measure, double position) =>
-        (laneId, measure, (long)Math.Round(position * 10000));
+        (laneId, measure, double.IsFinite(position) ? (long)Math.Round(position * 10000) : 0L);
 
     // 지정한 노트들의 키음 번호를 한꺼번에 바꾸고, 실제로 바뀐 개수를 돌려준다.
     public int ReplaceWavKey(IReadOnlyList<BmsNote> notes, string wavKey)
@@ -626,6 +643,9 @@ public sealed partial class MainWindowViewModel
     [RelayCommand]
     private void RemoveNote(NotePlacementArgs args)
     {
+        if (args.Measure < 0 || !double.IsFinite(args.Position))
+            return;
+
         if (IsPlaying)
             StopPlaybackAtCurrentPosition();
 

@@ -57,7 +57,18 @@ public static class BmsWriter
 
         var keyWidth = ComputeKeyWidth(chart, wavItems);
         var emptySlot = new string('0', keyWidth);
-        var outputDirectory = Path.GetDirectoryName(Path.GetFullPath(outputFilePath)) ?? "";
+        var outputDirectory = string.Empty;
+        if (!string.IsNullOrWhiteSpace(outputFilePath))
+        {
+            try
+            {
+                outputDirectory = Path.GetDirectoryName(Path.GetFullPath(outputFilePath)) ?? string.Empty;
+            }
+            catch
+            {
+                outputDirectory = string.Empty;
+            }
+        }
 
         // 같은 번호가 두 번 정의돼 있으면 마지막 것만 쓴다.
         //
@@ -65,13 +76,13 @@ public static class BmsWriter
         // 들어 있어서, 저장하면 #WAV01 이 두 줄로 늘어났다. 저장할 때마다 늘어나고,
         // 재생과 파일이 서로 다른 파일을 가리키게 된다.
         var uniqueWavItems = wavItems
-            .GroupBy(w => w.Key, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(w => w.Key ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.Last())
-            .OrderBy(w => w.Key, StringComparer.OrdinalIgnoreCase);
+            .OrderBy(w => w.Key ?? string.Empty, StringComparer.OrdinalIgnoreCase);
 
         foreach (var wav in uniqueWavItems)
         {
-            var key = wav.Key.PadLeft(keyWidth, '0');
+            var key = (wav.Key ?? string.Empty).PadLeft(keyWidth, '0');
             sb.Append("#WAV").Append(key).Append(' ').Append(ResolveOutputPath(wav, outputDirectory)).Append(nl);
         }
         sb.Append(nl);
@@ -244,10 +255,10 @@ public static class BmsWriter
         var width = 2;
 
         foreach (var wav in wavItems)
-            width = Math.Max(width, wav.Key.Length);
+            width = Math.Max(width, wav.Key?.Length ?? 0);
 
         foreach (var note in chart.Notes)
-            width = Math.Max(width, note.WavKey.Length);
+            width = Math.Max(width, note.WavKey?.Length ?? 0);
 
         // BMS 규격상 키는 2자리 아니면 3자리다.
         return Math.Clamp(width, 2, 3);
@@ -318,7 +329,7 @@ public static class BmsWriter
 
             var pos = Math.Clamp(note.Position, 0.0, 1.0);
             var index = Math.Clamp((int)Math.Round(pos * resolution), 0, resolution - 1);
-            var code = note.WavKey;
+            var code = note.WavKey ?? string.Empty;
             var formatted = code.Length >= keyWidth ? code.Substring(0, keyWidth) : code.PadLeft(keyWidth, '0');
 
             string[]? targetSlots = null;
@@ -383,7 +394,7 @@ public static class BmsWriter
 
     private static string MakeRelativePath(string baseDirectory, string targetPath)
     {
-        if (string.IsNullOrEmpty(targetPath))
+        if (string.IsNullOrEmpty(baseDirectory) || string.IsNullOrEmpty(targetPath))
             return targetPath;
 
         try

@@ -183,7 +183,12 @@ muse dash bms editer/
 
 ## 7. 검증 현황 & 문서 점검 체크리스트
 
-* **현재 버전**: v0.2.7 (`.csproj` 의 `Version`, 원본 뮤즈 대시 1 에디터는 v0.2.2). **테스트 542개 전부 통과** (2026-12-01, `dotnet test "muse dash bms editer.slnx"`). 원본은 `upstream/main` v0.2.1 코드 패치(`ce4c383`, `770cd7f`)까지 통합 및 포크 사양 유지.
+* **현재 버전**: v0.2.8 (`.csproj` 의 `Version`, 원본 뮤즈 대시 1 에디터는 v0.2.2). **테스트 551개 전부 통과** (2026-12-01, `dotnet test "muse dash bms editer.slnx"`). 원본은 `upstream/main` v0.2.1 코드 패치(`ce4c383`, `770cd7f`)까지 통합 및 포크 사양 유지.
+  - **v0.2.8 주요 보강**:
+    - **오디오 디코더 & 키음 믹서 하드닝**: `OggDecoder` 512MB 버퍼 상한(`MaxPcmBytes`) 및 `long` 산술로 손상된 OGG 헤더의 OOM/`int` 오버플로 차단·`0` 이하 샘플레이트 예외·비유한(`NaN`) 샘플 `0f` 클램핑, `KeySoundPlayer` 동시 보이스 64개 상한(`MaxActiveVoices`) 실제 적용·`Volume` NaN 가드·`Interlocked` 1회성 `Dispose()` 및 2초 워커 종료 타임아웃으로 이중 해제/행 차단.
+    - **비동기 Dispose 경합·`async void`·스크럽 안전성**: `MainWindowViewModel.Dispose` 시 `_oggLoadGeneration++`·`IsLoadingOgg = false` 즉시 정리 및 `LoadOggAsync`/`ReloadNoteIcons`/`RefreshNoteIcons` 진입·완료 `_disposed` 가드와 예외 격리, `WavPaletteWindow.OnAddWavClick` `try/catch` + `CrashLog.Write` 예외 격리.
+    - **수치 오버플로·Null 안전성**: `MainWindowViewModel.Playback`(`ScrubPreview`/`ScrubCommit`/`PlayFrom`/`UpdatePlaybackPosition`/`StopPlayback`) NaN/비유한 가드, `MainWindowViewModel.Editing` `CopyNotesByMeasureOffset` `long` 덧셈 오버플로 차단·`ToSlotKey`/`RequestScrollToSelection`/`RemoveNote` NaN 방어, `ChartTimeline` `SpanSeconds`/`SecondsAt`/`MeasurePositionAt` 극단 BPM·마디길이 오버플로 방어, `WavSearch` Null/초대형 숫자 `TryParse` 안전 파싱, `BmsWriter` 빈 출력 경로·Null `WavKey` 방어.
+    - **AuditV028Tests(9개) 포함 총 551개 단위 테스트 100% 통과**.
   - **v0.2.7 주요 보강**:
     - **격자선 무한 루프 & 레이아웃 NaN 크래시 차단**: `ChartTimeline.MaxMeasure`를 공개 상수로 통합하고 `TimelineControlBase.EnumerateGridLines`에서 `MaxMeasure` 도달로 `seconds`가 전진하지 않을 때 즉시 종료(`seconds <= previousSeconds`)·`firstIndex` 오버플로 클램핑 적용. `ComputeTimelineLength`·`AudioRatio`·`DrawGridSyncFlash`의 NaN/음수 크기 가드 추가.
     - **뷰모델 수치·선택 경합·마디 상한 안전성**: `MainWindowViewModel.TryDetectAudioOffsetMs` 초저속/무한 BPM UI 프리징 차단(`step <= 1e-6 || step > 10.0`), `GetAudioMeasureCount` `MaxMeasureNumber` 상한 클램핑, `PlaybackCursorRatio` NaN 가드. `RemoveWavAsync` 확인창 대기 중 선택이 바뀌어도 원래 삭제 대상의 `WavTable`/`WavList` 동기 제거, `PlaceNote` 마디(0~9999)/위치(`[0, 1)`) 범위 가드, `MainWindowViewModel.Scenes.FormatSceneNumber` 안전 파싱.

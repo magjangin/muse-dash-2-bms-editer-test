@@ -57,11 +57,14 @@ public sealed unsafe partial class KeySoundPlayer : IDisposable
     private const short BitsPerSample = 16;
     private const int BlockAlign = Channels * (BitsPerSample / 8);
 
+    public const int MaxActiveVoices = 64;
+
     private IntPtr _waveOut = IntPtr.Zero;
     private readonly IntPtr[] _buffers = new IntPtr[BufferCount];
     private readonly IntPtr[] _headerPtrs = new IntPtr[BufferCount];
     private Thread? _playbackThread;
     private readonly AutoResetEvent _wakeEvent = new(false);
+    private int _disposedFlag;
     private volatile bool _isDisposed;
 
     // 256 이 원음. 믹서 스레드가 읽으므로 한 번에 읽히는 정수로 둔다.
@@ -71,7 +74,9 @@ public sealed unsafe partial class KeySoundPlayer : IDisposable
     public double Volume
     {
         get => _gain / 256.0;
-        set => _gain = (int)Math.Round(Math.Clamp(value, 0.0, 1.0) * 256);
+        set => _gain = double.IsFinite(value)
+            ? (int)Math.Round(Math.Clamp(value, 0.0, 1.0) * 256)
+            : 256;
     }
 
     public KeySoundPlayer()
@@ -334,7 +339,12 @@ public sealed unsafe partial class KeySoundPlayer : IDisposable
         }
 
         while (_pendingVoices.TryDequeue(out var voice))
+        {
+            while (_activeVoices.Count >= MaxActiveVoices)
+                _activeVoices.RemoveAt(0);
+
             _activeVoices.Add(voice);
+        }
     }
 
     private void MixOneBuffer(short[] shortBuffer, ref int currentBufferIndex, ref int silentBuffersCount)
@@ -527,19 +537,36 @@ public sealed unsafe partial class KeySoundPlayer : IDisposable
 
     public void Dispose()
     {
-        if (_isDisposed) return;
+        if (Interlocked.Exchange(ref _disposedFlag, 1) != 0)
+            return;
+
         _isDisposed = true;
         CancelPreload();
-        _wakeEvent.Set();
 
         try
         {
-            _playbackThread?.Join();
+            _wakeEvent.Set();
         }
-        catch
+        catch (ObjectDisposedException)
         {
             // 무시
         }
+
+        var joined = true;
+        if (_playbackThread is { } thread)
+        {
+            try
+            {
+                joined = thread.Join(TimeSpan.FromSeconds(2));
+            }
+            catch
+            {
+                joined = false;
+            }
+        }
+
+        if (!joined)
+            return;
 
         CloseWaveOut();
 

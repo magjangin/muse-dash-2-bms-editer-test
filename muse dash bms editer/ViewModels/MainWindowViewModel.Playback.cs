@@ -45,7 +45,7 @@ public sealed partial class MainWindowViewModel
     // 이벤트마다 오디오 장치를 닫았다 다시 열고(딸깍거림) 노트 전체를 다시 정렬했다.
     public void ScrubPreview(double ratio)
     {
-        if (OggDurationSeconds <= 0)
+        if (!double.IsFinite(ratio) || !double.IsFinite(OggDurationSeconds) || OggDurationSeconds <= 0)
             return;
 
         StopPlayback(resetCursor: false);
@@ -56,7 +56,7 @@ public sealed partial class MainWindowViewModel
     // 버튼을 뗄 때 한 번만 실제로 재생을 옮긴다.
     public void ScrubCommit(double ratio)
     {
-        if (_audioPlayer is null || OggDurationSeconds <= 0)
+        if (_audioPlayer is null || !double.IsFinite(ratio) || !double.IsFinite(OggDurationSeconds) || OggDurationSeconds <= 0)
             return;
 
         PlayFrom(Math.Clamp(ratio, 0, 1) * OggDurationSeconds);
@@ -73,7 +73,9 @@ public sealed partial class MainWindowViewModel
         if (_audioPlayer is null)
             return false;
 
-        var startSeconds = Math.Clamp(seconds, 0, OggDurationSeconds);
+        var startSeconds = double.IsFinite(seconds) && double.IsFinite(OggDurationSeconds) && OggDurationSeconds > 0
+            ? Math.Clamp(seconds, 0, OggDurationSeconds)
+            : 0.0;
         _ = GetSortedNotesWithSeconds();
 
         try
@@ -120,6 +122,8 @@ public sealed partial class MainWindowViewModel
             currentSec = Math.Max(currentSec, OggDurationSeconds);
 
         // 드라이버 위치 조회가 미세하게 뒤로 튀어도 같은 노트가 중복 발음되지 않게 단조 증가를 보장한다.
+        if (!double.IsFinite(currentSec))
+            currentSec = _lastPlaybackPositionSeconds;
         currentSec = Math.Max(currentSec, _lastPlaybackPositionSeconds);
 
         PlaybackPositionSeconds = currentSec;
@@ -206,7 +210,11 @@ public sealed partial class MainWindowViewModel
         }
         else
         {
-            PlaybackPositionSeconds = Math.Clamp(PlaybackPositionSeconds, 0, OggDurationSeconds);
+            PlaybackPositionSeconds = double.IsFinite(PlaybackPositionSeconds)
+                && double.IsFinite(OggDurationSeconds)
+                && OggDurationSeconds >= 0
+                ? Math.Clamp(PlaybackPositionSeconds, 0, OggDurationSeconds)
+                : 0;
         }
     }
 
