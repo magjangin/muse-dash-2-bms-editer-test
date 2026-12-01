@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -38,6 +39,9 @@ public static partial class WavSearch
     // 확장자만 떼서 그대로 돌려준다(떼고 나면 빈 문자열이 되는 경우도 마찬가지).
     public static string CleanName(string fileName)
     {
+        if (string.IsNullOrEmpty(fileName))
+            return string.Empty;
+
         var name = Path.GetFileNameWithoutExtension(fileName);
         var cleaned = TrailingDelta().Replace(LeadingCode().Replace(name, string.Empty), string.Empty).Trim();
         return cleaned.Length == 0 ? name : cleaned;
@@ -66,20 +70,27 @@ public static partial class WavSearch
     // 자리가 없을 때(씬 전환·보스 연출)만 파일명의 "스피드N" 을 본다.
     public static WavTraits Traits(string fileName)
     {
+        if (string.IsNullOrEmpty(fileName))
+            return default;
+
         var name = Path.GetFileNameWithoutExtension(fileName);
         var code = SceneCode().Match(name);
-        if (!code.Success)
+        if (!code.Success || !int.TryParse(code.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var scene))
             return default;
 
         var words = SceneWords().Replace(CleanName(fileName), string.Empty)
             .Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var kind = words.Length > 0 ? words[0].TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9') : string.Empty;
         var speedWord = SpeedWord().Match(name);
-        var speed = (SceneUid.Of(name) is { } uid ? NoteSpeed.Of(uid) : null)
-            ?? (speedWord.Success ? int.Parse(speedWord.Groups[1].Value) : null);
+        int? speed = SceneUid.Of(name) is { } uid ? NoteSpeed.Of(uid) : null;
+        if (speed is null && speedWord.Success
+            && int.TryParse(speedWord.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var wordSpeed))
+        {
+            speed = wordSpeed;
+        }
 
         return new WavTraits(
-            int.Parse(code.Groups[1].Value),
+            scene,
             kind.Length == 0 ? null : kind,
             words.Contains("지상") ? "지상" : words.Contains("공중") ? "공중" : null,
             speed);
@@ -100,6 +111,12 @@ public static partial class WavSearch
 
     private static bool MatchesCore(string key, string fileName, string? cachedDisplayName, string query)
     {
+        if (string.IsNullOrWhiteSpace(query))
+            return true;
+
+        key ??= string.Empty;
+        fileName ??= string.Empty;
+
         // 표시 이름은 번호·파일명으로 안 맞을 때만, 그것도 한 번만 계산한다.
         var displayName = cachedDisplayName;
         var tokens = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);

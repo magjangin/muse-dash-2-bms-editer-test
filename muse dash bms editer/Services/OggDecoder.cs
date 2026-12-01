@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using NVorbis;
 
 namespace bms_editer.Services;
@@ -19,39 +20,52 @@ public sealed record OggAudioData(byte[] Pcm16, int SampleRate, int Channels, do
 // 이제 한 번만 풀고 그 결과를 나눠 쓴다.
 public static class OggDecoder
 {
+    private const int MaxPcmBytes = 512 * 1024 * 1024;
+
     public static OggAudioData Decode(string filePath)
     {
         using var reader = new VorbisReader(filePath);
 
         var channels = Math.Max(1, reader.Channels);
         var sampleRate = reader.SampleRate;
+        if (sampleRate <= 0)
+            throw new InvalidDataException("OGG 샘플레이트가 올바르지 않습니다.");
+
         var durationSeconds = reader.TotalTime.TotalSeconds;
 
         // TotalSamples 는 granule 값에서 오는 "예상치"다. 맞으면 재할당이 없고,
         // 어긋나면 아래에서 늘리거나 줄인다.
-        var expectedSamples = reader.TotalSamples * channels;
-        var capacity = expectedSamples > 0 && expectedSamples < int.MaxValue / sizeof(short)
-            ? (int)expectedSamples * sizeof(short)
-            : 0;
+        var totalSamples = Math.Max(0L, reader.TotalSamples);
+        var initialSamples = totalSamples <= MaxPcmBytes / sizeof(short) / channels
+            ? totalSamples * channels
+            : MaxPcmBytes / sizeof(short);
+        var initialBytes = (int)Math.Clamp(initialSamples * sizeof(short), 4096L, MaxPcmBytes);
 
-        var bytes = new byte[Math.Max(capacity, 4096)];
+        var bytes = new byte[initialBytes];
         var byteOffset = 0;
         var floatBuffer = new float[4096 * channels];
 
         int samplesRead;
         while ((samplesRead = reader.ReadSamples(floatBuffer, 0, floatBuffer.Length)) > 0)
         {
-            var needed = byteOffset + (samplesRead * sizeof(short));
+            long needed = (long)byteOffset + ((long)samplesRead * sizeof(short));
+            if (needed > MaxPcmBytes)
+                throw new InvalidDataException("OGG 디코딩 버퍼 크기가 허용 한도를 초과했습니다.");
 
             // granule 값이 어긋난 파일에서 디코더가 예상보다 더 내보내는 일이 실제로 있다.
             // 예전에는 고정 크기 배열에 bytes[byteOffset++] 로 그냥 써서
             // IndexOutOfRangeException 이 났고, LoadOgg 가 삼켜 "로드 실패"로만 보였다.
             if (needed > bytes.Length)
-                Array.Resize(ref bytes, Math.Max(needed, bytes.Length * 2));
+            {
+                var newLength = (int)Math.Min(MaxPcmBytes, Math.Max(needed, (long)bytes.Length * 2L));
+                Array.Resize(ref bytes, newLength);
+            }
 
             for (var i = 0; i < samplesRead; i++)
             {
-                var sample = (short)(Math.Clamp(floatBuffer[i], -1f, 1f) * short.MaxValue);
+                var raw = floatBuffer[i];
+                var clamped = float.IsFinite(raw) ? Math.Clamp(raw, -1f, 1f) : 0f;
+                var sample = (short)(clamped * short.MaxValue);
                 bytes[byteOffset++] = (byte)(sample & 0xff);
                 bytes[byteOffset++] = (byte)((sample >> 8) & 0xff);
             }

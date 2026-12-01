@@ -76,7 +76,10 @@ public sealed class ChartTimeline
 
         // 균일 BPM·4/4 차트는 O(1) 패스트패스 (렌더·편집 핫패스)
         if (!HasBpmChanges && !HasMeasureLengthChanges)
-            return measurePosition * (240.0 / _baseBpm);
+        {
+            var fast = measurePosition * (240.0 / _baseBpm);
+            return double.IsFinite(fast) ? fast : 0;
+        }
 
         var floored = Math.Floor(measurePosition);
         var measure = floored >= MaxMeasure ? MaxMeasure : (int)floored;
@@ -121,7 +124,10 @@ public sealed class ChartTimeline
 
         // 균일 BPM·4/4 차트는 O(1) 패스트패스
         if (!HasBpmChanges && !HasMeasureLengthChanges)
-            return seconds * (_baseBpm / 240.0);
+        {
+            var fast = seconds * (_baseBpm / 240.0);
+            return double.IsFinite(fast) ? fast : 0;
+        }
 
         int measure;
         double remaining;
@@ -155,10 +161,10 @@ public sealed class ChartTimeline
 
         // 남은 시간을 지금 BPM 으로 마디 비율로 되돌린다.
         var wholeMeasureSeconds = SpanSeconds(measure, 1.0, bpm);
-        if (wholeMeasureSeconds <= 0)
+        if (!double.IsFinite(wholeMeasureSeconds) || wholeMeasureSeconds <= 0 || !double.IsFinite(remaining))
             return measure + cursor;
 
-        return measure + Math.Min(1.0, cursor + (remaining / wholeMeasureSeconds));
+        return measure + Math.Clamp(cursor + (remaining / wholeMeasureSeconds), 0.0, 1.0);
     }
 
     // seconds 가 들어 있는 마디. 마디 경계는 커지기만 하므로 이진 탐색한다.
@@ -200,7 +206,8 @@ public sealed class ChartTimeline
 
         // 4/4 한 마디 = 4박. 마디 길이 배율이 그 박 수를 늘리고 줄인다.
         var beats = 4.0 * GetMeasureLength(measure) * measureFraction;
-        return beats * 60.0 / bpm;
+        var result = beats * 60.0 / bpm;
+        return double.IsFinite(result) ? result : 0;
     }
 
     // 아직 안 구한 마디 경계까지 이어서 채운다. (호출자가 _gate 를 잡고 있어야 한다)

@@ -42,6 +42,9 @@ public sealed partial class MainWindowViewModel
     // 밀어버렸다. 새로 고른 파일이 깨졌을 뿐인데 멀쩡하던 파형과 재생이 같이 사라졌다.
     public async Task<bool> LoadOggAsync(string filePath)
     {
+        if (_disposed)
+            return false;
+
         OggWaveform waveform;
         OggAudioPlayer audioPlayer;
         (double Ibmsc, double Precise) autoBpm;
@@ -78,22 +81,22 @@ public sealed partial class MainWindowViewModel
         }
         catch (Exception ex)
         {
-            if (generation == _oggLoadGeneration)
+            if (!_disposed && generation == _oggLoadGeneration)
                 LastErrorMessage = ex.Message;
             System.Diagnostics.Debug.WriteLine($"OGG 로드 실패: {ex.Message}");
             return false;
         }
         finally
         {
-            if (generation == _oggLoadGeneration)
+            if (!_disposed && generation == _oggLoadGeneration)
                 IsLoadingOgg = false;
         }
 
-        // 그사이 다른 음원을 열었다. 늦게 끝난 쪽이 최신 음원을 덮어쓰면 안 된다.
-        if (generation != _oggLoadGeneration)
+        // 그사이 다른 음원을 열었거나 창이 닫혔다. 늦게 끝난 쪽이 최신 음원을 덮어쓰면 안 된다.
+        if (_disposed || generation != _oggLoadGeneration)
         {
             audioPlayer.Dispose();
-            return true;
+            return !_disposed;
         }
 
         StopPlayback(resetCursor: true);
