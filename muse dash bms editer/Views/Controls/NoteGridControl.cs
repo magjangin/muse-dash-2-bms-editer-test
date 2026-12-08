@@ -407,7 +407,7 @@ public sealed class NoteGridControl : TimelineControlBase
             DrawSpeedBadge(context, speed, center, width, height, laneThickness);
 
         if (icon.Marker != BossMarker.None)
-            DrawBossMarker(context, icon.Marker, center, width, height);
+            DrawBossMarker(context, icon.Marker, center, width, height, laneThickness);
     }
 
     // 방향 삼각형. 크기는 레인 폭으로만 정해져서, 노트마다 새로 만들지 않고 두 장을 돌려 쓴다.
@@ -440,14 +440,18 @@ public sealed class NoteGridControl : TimelineControlBase
         return geometry;
     }
 
-    // 보스 그림 오른쪽 위 구석에 작은 이름표를 붙인다. 보스 연출 노트에는 방향 삼각형이 붙지 않아서 겹치지 않는다.
-    private void DrawBossMarker(DrawingContext context, BossMarker marker, Point center, double width, double height)
+    // 보스 그림 오른쪽 위 바깥에 작은 이름표를 붙인다. 보스 연출 노트에는 방향 삼각형이 붙지 않아서 겹치지 않는다.
+    private void DrawBossMarker(DrawingContext context, BossMarker marker, Point center, double width, double height, double laneThickness)
     {
         var (label, brush) = marker switch
         {
             BossMarker.Enter => ("등장", BossEnterBrush),
             BossMarker.Exit => ("퇴장", BossExitBrush),
+            BossMarker.CloseAttack => ("근접", BossCloseAttackBrush),
             BossMarker.Start => ("시작", BossStartBrush),
+            BossMarker.SwitchTo2 => ("1→2", BossSwitchBrush),
+            BossMarker.SwitchTo1 => ("2→1", BossSwitchBrush),
+            BossMarker.Sandbag or BossMarker.SandbagExit => ("샌드백", BossSandbagBrush),
             _ => ("끝", BossEndBrush),
         };
 
@@ -455,22 +459,69 @@ public sealed class NoteGridControl : TimelineControlBase
         var padX = 3.0;
         var tagWidth = text.Width + (padX * 2);
         var tagHeight = text.Height + 1;
-        var left = center.X + (width / 2) - tagWidth + BossMarkerShiftRight;
+        // 가로 뷰에서는 시간축 여유가 충분하므로 그림 오른쪽 바깥에 두어 좁은 보스도 가리지 않는다.
+        // 세로 뷰에서는 옆 레인을 침범하지 않게 레인 안쪽으로 맞춘다.
+        var left = IsHorizontalView
+            ? center.X + (width / 2) + BossMarkerGap
+            : Math.Min(center.X + (width / 2) + BossMarkerGap, center.X + (laneThickness / 2) - tagWidth - 1);
         var top = center.Y - (height / 2);
         var rect = new Rect(left, top, tagWidth, tagHeight);
 
         context.DrawRectangle(brush, BossMarkerPen, rect, 3, 3);
         context.DrawText(text, new Point(left + padX, top + 0.5));
+
+        if (marker == BossMarker.SandbagExit)
+            DrawBossExitArrow(context, center, width, laneThickness, rect.Bottom);
     }
 
-    // 이름표를 그림 오른쪽 끝보다 이만큼 더 오른쪽으로 둔다. 보스 그림이 작아서 글자가 몸을 가린다.
-    private const double BossMarkerShiftRight = 4;
+    // 연타 후 자동 퇴장하는 보스 샌드백(xx0114)은 "샌드백" 이름표 아래에 오른쪽을 가리키는 빨간 화살표를 붙여 구분한다.
+    private const double BossExitArrowWidth = 13.0;
+    private const double BossExitArrowHeight = 10.0;
+    private StreamGeometry? _bossExitArrow;
+
+    private void DrawBossExitArrow(DrawingContext context, Point center, double width, double laneThickness, double tagBottom)
+    {
+        var arrowLeft = IsHorizontalView
+            ? center.X + (width / 2) + BossMarkerGap
+            : Math.Min(center.X + (width / 2) + BossMarkerGap, center.X + (laneThickness / 2) - BossExitArrowWidth - 1);
+        var arrowTop = tagBottom + 2;
+
+        using (context.PushTransform(Matrix.CreateTranslation(arrowLeft, arrowTop)))
+            context.DrawGeometry(BossExitBrush, BossMarkerPen, _bossExitArrow ??= CreateBossExitArrow());
+    }
+
+    private static StreamGeometry CreateBossExitArrow()
+    {
+        const double w = BossExitArrowWidth;
+        const double h = BossExitArrowHeight;
+        const double midY = h / 2.0;
+        const double shaftHalf = h * 0.22;
+        const double headStartX = w * 0.48;
+
+        var geometry = new StreamGeometry();
+        using var ctx = geometry.Open();
+        ctx.BeginFigure(new Point(0, midY - shaftHalf), true);
+        ctx.LineTo(new Point(headStartX, midY - shaftHalf));
+        ctx.LineTo(new Point(headStartX, 0));
+        ctx.LineTo(new Point(w, midY));
+        ctx.LineTo(new Point(headStartX, h));
+        ctx.LineTo(new Point(headStartX, midY + shaftHalf));
+        ctx.LineTo(new Point(0, midY + shaftHalf));
+        ctx.EndFigure(true);
+        return geometry;
+    }
+
+    // 이름표 왼쪽 끝을 보스 그림 오른쪽 끝에서 이만큼 띄워 배치한다.
+    private const double BossMarkerGap = 2;
 
     private static readonly IPen BossMarkerPen = new ImmutablePen(Brushes.Black.ToImmutable(), 1);
     private static readonly IBrush BossEnterBrush = new ImmutableSolidColorBrush(Color.FromRgb(60, 190, 90));
     private static readonly IBrush BossExitBrush = new ImmutableSolidColorBrush(Color.FromRgb(210, 80, 80));
+    private static readonly IBrush BossCloseAttackBrush = new ImmutableSolidColorBrush(Color.FromRgb(165, 85, 225));
     private static readonly IBrush BossStartBrush = new ImmutableSolidColorBrush(Color.FromRgb(60, 140, 230));
     private static readonly IBrush BossEndBrush = new ImmutableSolidColorBrush(Color.FromRgb(230, 150, 40));
+    private static readonly IBrush BossSwitchBrush = new ImmutableSolidColorBrush(Color.FromRgb(45, 175, 185));
+    private static readonly IBrush BossSandbagBrush = new ImmutableSolidColorBrush(Color.FromRgb(235, 75, 160));
     private static readonly RenderOptions IconRenderOptions = new() { BitmapInterpolationMode = BitmapInterpolationMode.HighQuality };
     private readonly Dictionary<string, FormattedText> _bossMarkerTextCache = new();
 
