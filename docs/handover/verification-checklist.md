@@ -4,7 +4,13 @@
 
 ## 7. 검증 현황 & 문서 점검 체크리스트
 
-* **현재 버전**: v0.2.8 (`.csproj` 의 `Version`, 원본 뮤즈 대시 1 에디터는 v0.2.2). **테스트 551개 전부 통과** (2026-12-01, `dotnet test "muse dash bms editer.slnx"`). 원본은 `upstream/main` v0.2.1 코드 패치(`ce4c383`, `770cd7f`)까지 통합 및 포크 사양 유지.
+* **현재 버전**: v0.2.15 (`.csproj` 의 `Version`, 원본 뮤즈 대시 1 에디터는 v0.2.2). **테스트 590개 전부 통과** (2026-12-10, `dotnet test -c Release`). 원본은 `upstream/main` v0.2.1 코드 패치(`ce4c383`, `770cd7f`)까지 통합 및 포크 사양 유지.
+  - **v0.2.11~v0.2.15 연속 감사 보강**:
+    - `v0.2.11`: Avalonia 12.2.1 `Bitmap.Save` deprecated(CS0618) 경고를 `PngBitmapEncoderOptions.Default`로 교체해 빌드 경고 0개 달성 및 버전 표기 동기화.
+    - `v0.2.12`: `MainWindow` 종료(`Closed`) 시 `_isClosed` 가드 및 `_boundVm`·`Waveform.ScrubRequested` 구독 명시 해제, `ScrollEditorToRatio`/`OnEditorWheelTunnel`/`OnExternalOpenRequested` 비유한·닫힘 가드 보강(`AuditV0212Tests` 3개 추가).
+    - `v0.2.13`: `OggAudioPlayer` `_disposed` 가드 및 `StopLocked` `try/finally` 중첩으로 `GCHandle` 핀 누수 차단, `NoteIconCatalog.Find` 예외 시 `WriteableBitmap` 즉시 해제(`AuditV0213Tests` 3개 추가).
+    - `v0.2.14`: `BmsWriter.Write` 및 `HoldPairingEngine.Pair`의 반복 LINQ(`GroupBy`/`OrderBy`/`ToList`)·O(N·P) 스캔 제거(`AuditV0214Tests` 3개 추가).
+    - `v0.2.15`: `NoteGridControl` `INotifyCollectionChanged` 구독/해제(`OnAttachedToVisualTree`/`OnDetachedFromVisualTree`)로 동일 개수 교체 시 캐시 stale 방지 및 `HashSet`·배열 재사용 최적화(`AuditV0215Tests` 3개 추가).
   - **v0.2.8 주요 보강**:
     - **오디오 디코더 & 키음 믹서 하드닝**: `OggDecoder` 512MB 버퍼 상한(`MaxPcmBytes`) 및 `long` 산술로 손상된 OGG 헤더의 OOM/`int` 오버플로 차단·`0` 이하 샘플레이트 예외·비유한(`NaN`) 샘플 `0f` 클램핑, `KeySoundPlayer` 동시 보이스 64개 상한(`MaxActiveVoices`) 실제 적용·`Volume` NaN 가드·`Interlocked` 1회성 `Dispose()` 및 2초 워커 종료 타임아웃으로 이중 해제/행 차단.
     - **비동기 Dispose 경합·`async void`·스크럽 안전성**: `MainWindowViewModel.Dispose` 시 `_oggLoadGeneration++`·`IsLoadingOgg = false` 즉시 정리 및 `LoadOggAsync`/`ReloadNoteIcons`/`RefreshNoteIcons` 진입·완료 `_disposed` 가드와 예외 격리, `WavPaletteWindow.OnAddWavClick` `try/catch` + `CrashLog.Write` 예외 격리.

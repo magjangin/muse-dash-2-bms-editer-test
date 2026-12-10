@@ -1,6 +1,6 @@
 # Muse Dash 2 BMS Editor — Agent Guide
 
-*Muse Dash 2* 대응 커스텀 BMS 차트 에디터(.NET 10.0 / Avalonia UI 12.2.1 / SkiaSharp, Windows x64, `v0.2.14` · 테스트 587개). `muse dash bms editer` (`upstream` `664f0c8`)의 2026-11-15 포크이며, 현재 대상 게임 사양은 MD1 기준(`Unity 2021+ Il2Cpp`, `.bms` 지상 `13`/공중 `14` 채널)으로 유지 중입니다.
+*Muse Dash 2* 대응 커스텀 BMS 차트 에디터(.NET 10.0 / Avalonia UI 12.2.1 / SkiaSharp, Windows x64, `v0.2.15` · 테스트 590개). `muse dash bms editer` (`upstream` `664f0c8`)의 2026-11-15 포크이며, 현재 대상 게임 사양은 MD1 기준(`Unity 2021+ Il2Cpp`, `.bms` 지상 `13`/공중 `14` 채널)으로 유지 중입니다.
 
 ## 상시 불변식 (Always-On Invariants)
 
@@ -21,7 +21,7 @@
 
 ## 주요 빌드 · 테스트 · 배포 명령
 
-* **단위 테스트**: `dotnet test "muse dash bms editer.slnx"` (587개)
+* **단위 테스트**: `dotnet test "muse dash bms editer.slnx"` (590개)
 * **1번 개인용 빌드 / 실행**: `build_personal.bat` / `run_personal.bat`
 * **2번 릴리즈용 빌드**: `build_release.bat`
 * **1·2번 전체 클린 패키징**: `build_publish.bat`
