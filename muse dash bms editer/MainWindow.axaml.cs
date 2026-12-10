@@ -25,6 +25,7 @@ public partial class MainWindow : Window
         private readonly Dictionary<Type, Window> _toolWindows = new();
         private MainWindowViewModel? _boundVm;
         private readonly MainWindowViewModel _initialVm;
+        private bool _isClosed;
 
         public MainWindow()
         {
@@ -35,6 +36,17 @@ public partial class MainWindow : Window
             Closing += OnWindowClosing;
             Closed += (_, _) =>
             {
+                _isClosed = true;
+                Waveform.ScrubRequested -= OnWaveformScrubRequested;
+
+                if (_boundVm is not null)
+                {
+                    _boundVm.PropertyChanged -= OnViewModelPropertyChanged;
+                    _boundVm.ScrollToRatioRequested -= ScrollEditorToRatio;
+                    _boundVm.UserMessageRequested -= OnUserMessageRequested;
+                    _boundVm = null;
+                }
+
                 foreach (var toolWindow in _toolWindows.Values.ToArray())
                     toolWindow.Close();
 
@@ -99,6 +111,9 @@ public partial class MainWindow : Window
 
         private async void OnUserMessageRequested(string message)
         {
+            if (_isClosed)
+                return;
+
             try
             {
                 await ConfirmWindow.ShowMessageAsync(this, message, "알림");
@@ -257,13 +272,16 @@ public partial class MainWindow : Window
         // 한 박자 뒤에 옮긴다.
         private void ScrollEditorToRatio(double ratio)
         {
+            if (_isClosed || !double.IsFinite(ratio))
+                return;
+
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
-                if (DataContext is not MainWindowViewModel vm)
+                if (_isClosed || DataContext is not MainWindowViewModel vm)
                     return;
 
                 var timelineLength = GetTimelineLength(vm);
-                if (timelineLength <= 0)
+                if (!double.IsFinite(timelineLength) || timelineLength <= 0)
                     return;
 
                 var offset = EditorScrollViewer.Offset;
