@@ -75,10 +75,14 @@ public static class BmsWriter
         // WavTable(재생에 쓰는 표)은 원래부터 마지막 것만 남기는데 WavItems 에는 둘 다
         // 들어 있어서, 저장하면 #WAV01 이 두 줄로 늘어났다. 저장할 때마다 늘어나고,
         // 재생과 파일이 서로 다른 파일을 가리키게 된다.
-        var uniqueWavItems = wavItems
-            .GroupBy(w => w.Key ?? string.Empty, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.Last())
-            .OrderBy(w => w.Key ?? string.Empty, StringComparer.OrdinalIgnoreCase);
+        var uniqueWavByKey = new Dictionary<string, BmsWavItem>(wavItems.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var wav in wavItems)
+        {
+            uniqueWavByKey[wav.Key ?? string.Empty] = wav;
+        }
+
+        var uniqueWavItems = new List<BmsWavItem>(uniqueWavByKey.Values);
+        uniqueWavItems.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Key ?? string.Empty, b.Key ?? string.Empty));
 
         foreach (var wav in uniqueWavItems)
         {
@@ -115,42 +119,75 @@ public static class BmsWriter
             }
         }
 
-        var groups = chart.Notes
-            .GroupBy(n => (n.Measure, n.BranchId, n.LaneId))
-            .OrderBy(g => g.Key.Measure)
-            .ThenBy(g => g.Key.BranchId)
-            .ThenBy(g => laneOrder.TryGetValue(g.Key.LaneId, out var order) ? order : int.MaxValue);
+        var branchOpenerOrders = BuildBranchOpenerOrders(chart.PreservedLines);
 
-        foreach (var group in groups)
+        if (chart.Notes.Count > 0)
         {
-            var notes = group.OrderBy(n => n.Position).ToList();
+            var sortedNotes = new List<BmsNote>(chart.Notes);
+            sortedNotes.Sort((a, b) =>
+            {
+                var cmp = a.Measure.CompareTo(b.Measure);
+                if (cmp != 0) return cmp;
+                cmp = a.BranchId.CompareTo(b.BranchId);
+                if (cmp != 0) return cmp;
+                var orderA = laneOrder.TryGetValue(a.LaneId, out var oa) ? oa : int.MaxValue;
+                var orderB = laneOrder.TryGetValue(b.LaneId, out var ob) ? ob : int.MaxValue;
+                cmp = orderA.CompareTo(orderB);
+                if (cmp != 0) return cmp;
+                cmp = StringComparer.OrdinalIgnoreCase.Compare(a.LaneId, b.LaneId);
+                if (cmp != 0) return cmp;
+                return a.Position.CompareTo(b.Position);
+            });
+
+            var groupNotes = new List<BmsNote>();
             var layers = new List<string[]>();
+            var index = 0;
 
-            // 한 줄에 담을 분할 수가 상한(1920)을 넘으면 줄을 나눈다. (SplitByResolution 주석)
-            foreach (var (resolution, bucket) in SplitByResolution(notes))
-                FillLayers(layers, bucket, resolution, keyWidth, emptySlot);
-
-            var measureTag = group.Key.Measure.ToString("000", CultureInfo.InvariantCulture);
-            var branchOrder = group.Key.BranchId > 0
-                ? BranchNoteOrder(notes, group.Key.BranchId, chart.PreservedLines)
-                : 0;
-            var lIndex = laneOrder.TryGetValue(group.Key.LaneId, out var o) ? o + 1 : 100;
-
-            foreach (var slots in layers)
+            while (index < sortedNotes.Count)
             {
-                var text = $"#{measureTag}{group.Key.LaneId}:{string.Concat(slots)}";
-                if (group.Key.BranchId > 0)
-                    conditionalLines.Add((branchOrder, group.Key.Measure, text));
-                else
-                    plainLines.Add((group.Key.Measure, lIndex, text));
-            }
+                var head = sortedNotes[index];
+                var measure = head.Measure;
+                var branchId = head.BranchId;
+                var laneId = head.LaneId;
 
-            if (group.Key.BranchId == 0)
-            {
-                foreach (var note in notes)
+                groupNotes.Clear();
+                while (index < sortedNotes.Count
+                    && sortedNotes[index].Measure == measure
+                    && sortedNotes[index].BranchId == branchId
+                    && StringComparer.OrdinalIgnoreCase.Equals(sortedNotes[index].LaneId, laneId))
                 {
-                    if (note.SourceLineOrder > 0)
-                        plainSourceOrders.Add(note.SourceLineOrder);
+                    groupNotes.Add(sortedNotes[index]);
+                    index++;
+                }
+
+                layers.Clear();
+
+                // 한 줄에 담을 분할 수가 상한(1920)을 넘으면 줄을 나눈다. (SplitByResolution 주석)
+                foreach (var (resolution, bucket) in SplitByResolution(groupNotes))
+                    FillLayers(layers, bucket, resolution, keyWidth, emptySlot);
+
+                var measureTag = measure.ToString("000", CultureInfo.InvariantCulture);
+                var branchOrder = branchId > 0
+                    ? BranchNoteOrder(groupNotes, branchId, branchOpenerOrders)
+                    : 0;
+                var lIndex = laneOrder.TryGetValue(laneId, out var o) ? o + 1 : 100;
+
+                foreach (var slots in layers)
+                {
+                    var text = $"#{measureTag}{laneId}:{string.Concat(slots)}";
+                    if (branchId > 0)
+                        conditionalLines.Add((branchOrder, measure, text));
+                    else
+                        plainLines.Add((measure, lIndex, text));
+                }
+
+                if (branchId == 0)
+                {
+                    foreach (var note in groupNotes)
+                    {
+                        if (note.SourceLineOrder > 0)
+                            plainSourceOrders.Add(note.SourceLineOrder);
+                    }
                 }
             }
         }
@@ -220,21 +257,42 @@ public static class BmsWriter
         return index < sortedOrders.Count && sortedOrders[index] < to;
     }
 
+    private static Dictionary<int, int> BuildBranchOpenerOrders(IReadOnlyList<BmsRawLine> preservedLines)
+    {
+        var openers = new Dictionary<int, int>();
+        for (var i = 0; i < preservedLines.Count; i++)
+        {
+            var raw = preservedLines[i];
+            if (!raw.IsControlFlow)
+                continue;
+
+            if (!openers.TryGetValue(raw.BranchId, out var existing) || raw.Order < existing)
+                openers[raw.BranchId] = raw.Order;
+        }
+        return openers;
+    }
+
     // 갈래 안 노트 묶음이 원문 몇 번째 줄 자리에 들어가는지.
     // 파일에서 읽은 노트는 원래 줄 번호를 들고 있다. 없으면 그 갈래를 연 제어 줄 바로 뒤에 둔다.
-    private static double BranchNoteOrder(IReadOnlyList<BmsNote> notes, int branchId, IReadOnlyList<BmsRawLine> preservedLines)
+    private static double BranchNoteOrder(
+        IReadOnlyList<BmsNote> notes,
+        int branchId,
+        Dictionary<int, int> branchOpenerOrders)
     {
-        var sourceOrder = notes.Where(n => n.SourceLineOrder > 0).Select(n => n.SourceLineOrder).DefaultIfEmpty(0).Min();
-        if (sourceOrder > 0)
-            return sourceOrder;
+        var minSourceOrder = int.MaxValue;
+        for (var i = 0; i < notes.Count; i++)
+        {
+            var order = notes[i].SourceLineOrder;
+            if (order > 0 && order < minSourceOrder)
+                minSourceOrder = order;
+        }
 
-        var opener = preservedLines
-            .Where(raw => raw.IsControlFlow && raw.BranchId == branchId)
-            .Select(raw => raw.Order)
-            .DefaultIfEmpty(-1)
-            .Min();
+        if (minSourceOrder != int.MaxValue)
+            return minSourceOrder;
 
-        return opener >= 0 ? opener + 0.5 : int.MaxValue;
+        return branchOpenerOrders.TryGetValue(branchId, out var opener)
+            ? opener + 0.5
+            : int.MaxValue;
     }
 
     private static void AppendIfPresent(StringBuilder sb, string tag, string value, string nl)
