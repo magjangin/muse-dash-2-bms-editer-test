@@ -16,6 +16,7 @@ public sealed partial class OggAudioPlayer : IDisposable
     private GCHandle _headerHandle;
     private WaveHeader _header;
     private bool _prepared;
+    private bool _disposed;
 
     // 디코딩은 OggDecoder 가 한 번만 한다. 파형 계산도 같은 결과를 나눠 쓴다.
     public OggAudioPlayer(OggAudioData data)
@@ -83,6 +84,9 @@ public sealed partial class OggAudioPlayer : IDisposable
     {
         lock (_gate)
         {
+            if (_disposed)
+                return;
+
             StopLocked();
 
             if (_pcmBytes.Length == 0 || _sampleRate <= 0 || _channels <= 0)
@@ -141,26 +145,57 @@ public sealed partial class OggAudioPlayer : IDisposable
 
     private void StopLocked()
     {
-        if (_waveOut != IntPtr.Zero)
+        try
         {
-            WaveOutReset(_waveOut);
-
-            if (_prepared && _headerHandle.IsAllocated)
-                WaveOutUnprepareHeader(_waveOut, _headerHandle.AddrOfPinnedObject(), Marshal.SizeOf<WaveHeader>());
-
-            WaveOutClose(_waveOut);
-            _waveOut = IntPtr.Zero;
-            _prepared = false;
+            if (_waveOut != IntPtr.Zero)
+            {
+                try
+                {
+                    WaveOutReset(_waveOut);
+                }
+                finally
+                {
+                    try
+                    {
+                        if (_prepared && _headerHandle.IsAllocated)
+                            WaveOutUnprepareHeader(_waveOut, _headerHandle.AddrOfPinnedObject(), Marshal.SizeOf<WaveHeader>());
+                    }
+                    finally
+                    {
+                        try
+                        {
+                            WaveOutClose(_waveOut);
+                        }
+                        finally
+                        {
+                            _waveOut = IntPtr.Zero;
+                            _prepared = false;
+                        }
+                    }
+                }
+            }
         }
+        finally
+        {
+            if (_headerHandle.IsAllocated)
+                _headerHandle.Free();
 
-        if (_headerHandle.IsAllocated)
-            _headerHandle.Free();
-
-        if (_dataHandle.IsAllocated)
-            _dataHandle.Free();
+            if (_dataHandle.IsAllocated)
+                _dataHandle.Free();
+        }
     }
 
-    public void Dispose() => Stop();
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+
+            _disposed = true;
+            StopLocked();
+        }
+    }
 
     private int SecondsToByteOffset(double seconds, int blockAlign)
     {
