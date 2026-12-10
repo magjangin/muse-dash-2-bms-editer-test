@@ -52,21 +52,47 @@ public static class HoldPairingEngine
                 members.Add(new HoldMember(note, role, label, index));
             }
 
+            if (members.Count == 0)
+                continue;
+
             // 조건 블록(#RANDOM)의 갈래끼리는 절대 섞지 않는다. 한 번에 한 갈래만 연주되기 때문이다.
-            var groups = members.GroupBy(m => (
-                m.Note.BranchId,
-                Lane: rule.Scope == HoldScope.Channel ? m.Note.LaneId.ToUpperInvariant() : ""));
-
-            foreach (var group in groups)
+            var byChannel = rule.Scope == HoldScope.Channel;
+            members.Sort((a, b) =>
             {
-                var ordered = group
-                    .OrderBy(m => m.Note.Measure)
-                    .ThenBy(m => m.Note.Position)
-                    .ThenBy(m => TieRank(rule, m))
-                    .ThenBy(m => m.Index)
-                    .ToList();
+                var cmp = a.Note.BranchId.CompareTo(b.Note.BranchId);
+                if (cmp != 0) return cmp;
+                if (byChannel)
+                {
+                    cmp = StringComparer.OrdinalIgnoreCase.Compare(a.Note.LaneId, b.Note.LaneId);
+                    if (cmp != 0) return cmp;
+                }
+                cmp = a.Note.Measure.CompareTo(b.Note.Measure);
+                if (cmp != 0) return cmp;
+                cmp = a.Note.Position.CompareTo(b.Note.Position);
+                if (cmp != 0) return cmp;
+                cmp = TieRank(rule, a).CompareTo(TieRank(rule, b));
+                if (cmp != 0) return cmp;
+                return a.Index.CompareTo(b.Index);
+            });
 
-                HoldPolicies.Apply(rule, ordered, links, diagnostics);
+            var groupBuffer = new List<HoldMember>();
+            var cursor = 0;
+            while (cursor < members.Count)
+            {
+                var head = members[cursor];
+                var branchId = head.Note.BranchId;
+                var laneId = head.Note.LaneId;
+
+                groupBuffer.Clear();
+                while (cursor < members.Count
+                    && members[cursor].Note.BranchId == branchId
+                    && (!byChannel || StringComparer.OrdinalIgnoreCase.Equals(members[cursor].Note.LaneId, laneId)))
+                {
+                    groupBuffer.Add(members[cursor]);
+                    cursor++;
+                }
+
+                HoldPolicies.Apply(rule, groupBuffer, links, diagnostics);
             }
         }
 
