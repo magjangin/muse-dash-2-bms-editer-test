@@ -280,6 +280,7 @@ public sealed class NoteIconCatalog : IDisposable
 
             NoteIcon? icon = null;
             var baseUid = SpeedOneOf(uid);
+            Bitmap? ownPrepared = null;
             try
             {
                 // 속도별 그림 파일이 따로 있으면 그것을, 없으면 속도 1 그림(Bitmap)을 공유해서 쓴다.
@@ -287,7 +288,10 @@ public sealed class NoteIconCatalog : IDisposable
                 using (var ownSource = OpenSource(uid))
                 {
                     if (ownSource is not null)
-                        prepared = NoteIconImage.Prepare(ownSource, IsHammer(uid));
+                    {
+                        ownPrepared = NoteIconImage.Prepare(ownSource, IsHammer(uid));
+                        prepared = ownPrepared;
+                    }
                 }
 
                 if (prepared is null && baseUid != uid)
@@ -303,6 +307,7 @@ public sealed class NoteIconCatalog : IDisposable
             catch (Exception)
             {
                 // 깨진 그림 한 장이 에디터를 멈추게 하지 않는다. 그 노트는 단색으로 그려진다.
+                ownPrepared?.Dispose();
                 icon = null;
             }
 
