@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -44,6 +45,7 @@ public sealed class NoteGridControl : TimelineControlBase
     private IReadOnlyList<LaneDefinition>? _visibleLanesSourceLanes;
     private IReadOnlyList<BmsNote>? _visibleLanesSourceNotes;
     private int _visibleLanesSourceNotesCount;
+    private int _visibleLanesSourceNotesVersion;
 
     // 화면에 그리고 클릭을 맞춰 볼 레인. 숨김이 꺼져 있으면 Lanes 그대로다.
     // 노트가 하나도 없으면 전부 숨기지 않고 그대로 둔다(빈 화면이 되면 켠 줄도 모른다).
@@ -56,8 +58,13 @@ public sealed class NoteGridControl : TimelineControlBase
             if (all is null || !HideUnusedLanes || notes is null || notes.Count == 0)
                 return all;
 
-            if (ReferenceEquals(all, _visibleLanesSourceLanes) && ReferenceEquals(notes, _visibleLanesSourceNotes) && notes.Count == _visibleLanesSourceNotesCount)
+            if (ReferenceEquals(all, _visibleLanesSourceLanes)
+                && ReferenceEquals(notes, _visibleLanesSourceNotes)
+                && notes.Count == _visibleLanesSourceNotesCount
+                && _notesVersion == _visibleLanesSourceNotesVersion)
+            {
                 return _visibleLanesCache;
+            }
 
             var used = new HashSet<string>(StringComparer.Ordinal);
             for (var i = 0; i < notes.Count; i++)
@@ -73,6 +80,7 @@ public sealed class NoteGridControl : TimelineControlBase
             _visibleLanesSourceLanes = all;
             _visibleLanesSourceNotes = notes;
             _visibleLanesSourceNotesCount = notes.Count;
+            _visibleLanesSourceNotesVersion = _notesVersion;
             _visibleLanesCache = visible.Count == 0 ? all : visible;
             return _visibleLanesCache;
         }
@@ -262,12 +270,99 @@ public sealed class NoteGridControl : TimelineControlBase
         AffectsMeasure<NoteGridControl>(HideUnusedLanesProperty, LanesProperty, LaneWidthProperty);
     }
 
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        SubscribeNotesCollection(Notes);
+        SubscribeSelectedNotesCollection(SelectedNotes);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        UnsubscribeNotesCollection();
+        UnsubscribeSelectedNotesCollection();
+        base.OnDetachedFromVisualTree(e);
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        // Notes 변경이 컨트롤 크기에 영향을 주는 경우는 HideUnusedLanes 가 켜진 때뿐이다.
-        if (change.Property == NotesProperty && HideUnusedLanes)
+        if (change.Property == NotesProperty)
+        {
+            SubscribeNotesCollection(Notes);
+            _notesVersion++;
+            _sortedNotesByPos = null;
+            _visibleLanesCache = null;
+
+            // Notes 변경이 컨트롤 크기에 영향을 주는 경우는 HideUnusedLanes 가 켜진 때뿐이다.
+            if (HideUnusedLanes)
+                InvalidateMeasure();
+        }
+        else if (change.Property == SelectedNotesProperty)
+        {
+            SubscribeSelectedNotesCollection(SelectedNotes);
+            _selectedNotesVersion++;
+            _lastObservedSelectedNotes = null;
+        }
+    }
+
+    private void SubscribeNotesCollection(IReadOnlyList<BmsNote>? notes)
+    {
+        var notify = notes as INotifyCollectionChanged;
+        if (ReferenceEquals(_subscribedNotes, notify))
+            return;
+
+        UnsubscribeNotesCollection();
+        _subscribedNotes = notify;
+        if (_subscribedNotes is not null)
+            _subscribedNotes.CollectionChanged += OnNotesCollectionChanged;
+    }
+
+    private void UnsubscribeNotesCollection()
+    {
+        if (_subscribedNotes is not null)
+        {
+            _subscribedNotes.CollectionChanged -= OnNotesCollectionChanged;
+            _subscribedNotes = null;
+        }
+    }
+
+    private void OnNotesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        _notesVersion++;
+        _sortedNotesByPos = null;
+        _visibleLanesCache = null;
+        if (HideUnusedLanes)
             InvalidateMeasure();
+        InvalidateVisual();
+    }
+
+    private void SubscribeSelectedNotesCollection(IReadOnlyList<BmsNote>? selected)
+    {
+        var notify = selected as INotifyCollectionChanged;
+        if (ReferenceEquals(_subscribedSelectedNotes, notify))
+            return;
+
+        UnsubscribeSelectedNotesCollection();
+        _subscribedSelectedNotes = notify;
+        if (_subscribedSelectedNotes is not null)
+            _subscribedSelectedNotes.CollectionChanged += OnSelectedNotesCollectionChanged;
+    }
+
+    private void UnsubscribeSelectedNotesCollection()
+    {
+        if (_subscribedSelectedNotes is not null)
+        {
+            _subscribedSelectedNotes.CollectionChanged -= OnSelectedNotesCollectionChanged;
+            _subscribedSelectedNotes = null;
+        }
+    }
+
+    private void OnSelectedNotesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        _selectedNotesVersion++;
+        _lastObservedSelectedNotes = null;
+        InvalidateVisual();
     }
 
     private Point? _dragStartPoint;
@@ -279,18 +374,31 @@ public sealed class NoteGridControl : TimelineControlBase
     private readonly Dictionary<string, FormattedText> _laneHeaderFormattedTextCache = new();
     private HashSet<BmsNote>? _cachedSelectedSet;
     private IReadOnlyList<BmsNote>? _lastObservedSelectedNotes;
+    private int _lastObservedSelectedVersion;
+    private int _selectedNotesVersion;
+    private INotifyCollectionChanged? _subscribedSelectedNotes;
     private BmsNote[]? _sortedNotesByPos;
     private IReadOnlyList<BmsNote>? _lastObservedNotes;
     private int _lastObservedNotesCount;
+    private int _lastObservedNotesVersion;
+    private int _notesVersion;
+    private INotifyCollectionChanged? _subscribedNotes;
     private Dictionary<string, int>? _laneIndexMap;
     private IReadOnlyList<LaneDefinition>? _lastObservedLanesForMap;
 
     private BmsNote[] GetSortedNotes(IReadOnlyList<BmsNote> notes)
     {
-        if (ReferenceEquals(notes, _lastObservedNotes) && notes.Count == _lastObservedNotesCount && _sortedNotesByPos is not null)
+        if (ReferenceEquals(notes, _lastObservedNotes)
+            && notes.Count == _lastObservedNotesCount
+            && _notesVersion == _lastObservedNotesVersion
+            && _sortedNotesByPos is not null)
+        {
             return _sortedNotesByPos;
+        }
 
-        var copy = new BmsNote[notes.Count];
+        var copy = _sortedNotesByPos is not null && _sortedNotesByPos.Length == notes.Count
+            ? _sortedNotesByPos
+            : new BmsNote[notes.Count];
         for (var i = 0; i < notes.Count; i++)
             copy[i] = notes[i];
 
@@ -301,6 +409,7 @@ public sealed class NoteGridControl : TimelineControlBase
         });
         _lastObservedNotes = notes;
         _lastObservedNotesCount = notes.Count;
+        _lastObservedNotesVersion = _notesVersion;
         _sortedNotesByPos = copy;
         return copy;
     }
@@ -688,13 +797,24 @@ public sealed class NoteGridControl : TimelineControlBase
             return;
 
         var selectedNotes = SelectedNotes;
-        if (!ReferenceEquals(selectedNotes, _lastObservedSelectedNotes))
+        if (!ReferenceEquals(selectedNotes, _lastObservedSelectedNotes) || _selectedNotesVersion != _lastObservedSelectedVersion)
         {
             _lastObservedSelectedNotes = selectedNotes;
-            _cachedSelectedSet = selectedNotes is { Count: > 0 } ? new HashSet<BmsNote>(selectedNotes) : null;
+            _lastObservedSelectedVersion = _selectedNotesVersion;
+            if (selectedNotes is { Count: > 0 })
+            {
+                _cachedSelectedSet ??= new HashSet<BmsNote>(selectedNotes.Count);
+                _cachedSelectedSet.Clear();
+                for (var i = 0; i < selectedNotes.Count; i++)
+                    _cachedSelectedSet.Add(selectedNotes[i]);
+            }
+            else
+            {
+                _cachedSelectedSet?.Clear();
+            }
         }
 
-        var selectedSet = _cachedSelectedSet;
+        var selectedSet = _cachedSelectedSet is { Count: > 0 } ? _cachedSelectedSet : null;
         var sortedNotes = GetSortedNotes(notes);
         var style = CaptureNoteStyle(laneThickness);
 
