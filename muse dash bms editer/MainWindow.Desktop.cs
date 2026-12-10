@@ -77,8 +77,14 @@ public partial class MainWindow
 
     private void OnExternalOpenRequested(string? filePath)
     {
+        if (_isClosed)
+            return;
+
         Dispatcher.UIThread.Post(async () =>
         {
+            if (_isClosed)
+                return;
+
             try
             {
                 if (WindowState == WindowState.Minimized)
@@ -470,11 +476,18 @@ public partial class MainWindow
         if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || DataContext is not MainWindowViewModel vm)
             return;
 
+        if (!double.IsFinite(e.Delta.Y))
+            return;
+
         var pointer = e.GetPosition(EditorSurface);
         var offset = EditorScrollViewer.Offset;
         var along = vm.IsHorizontalView ? pointer.X : pointer.Y;
         var inView = along - (vm.IsHorizontalView ? offset.X : offset.Y);
-        var ratio = along / Math.Max(1.0, GetTimelineLength(vm));
+        var timelineLength = GetTimelineLength(vm);
+        if (!double.IsFinite(timelineLength) || !double.IsFinite(along) || !double.IsFinite(inView))
+            return;
+
+        var ratio = along / Math.Max(1.0, timelineLength);
 
         vm.VerticalZoom = Math.Clamp(
             vm.VerticalZoom * Math.Pow(1.15, e.Delta.Y),
@@ -486,7 +499,17 @@ public partial class MainWindow
         // 새 길이는 레이아웃이 끝나야 스크롤에 반영된다.
         Dispatcher.UIThread.Post(() =>
         {
-            var target = (ratio * GetTimelineLength(vm)) - inView;
+            if (_isClosed || !ReferenceEquals(DataContext, vm))
+                return;
+
+            var newLength = GetTimelineLength(vm);
+            if (!double.IsFinite(newLength))
+                return;
+
+            var target = (ratio * newLength) - inView;
+            if (!double.IsFinite(target))
+                return;
+
             EditorScrollViewer.Offset = vm.IsHorizontalView
                 ? new Vector(Math.Max(0, target), EditorScrollViewer.Offset.Y)
                 : new Vector(EditorScrollViewer.Offset.X, Math.Max(0, target));
