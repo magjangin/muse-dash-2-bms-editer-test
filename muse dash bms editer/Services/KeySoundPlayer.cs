@@ -275,6 +275,9 @@ public sealed unsafe partial class KeySoundPlayer : IDisposable
 
     private static void PlaySoundFallback(string filePath)
     {
+        if (AudioOutput.Muted)
+            return;
+
         try
         {
             PlaySound(filePath, IntPtr.Zero, 0x0001 | 0x0002); // SND_ASYNC | SND_NODEFAULT
@@ -429,6 +432,9 @@ public sealed unsafe partial class KeySoundPlayer : IDisposable
         }
 
         silentBuffersCount = mixedAnyVoice ? 0 : silentBuffersCount + 1;
+
+        if (AudioOutput.Muted)
+            Array.Clear(shortBuffer);
 
         // short[] 를 네이티브 버퍼에 바로 복사 (중간 byte[] 복사 제거)
         Marshal.Copy(shortBuffer, 0, _buffers[currentBufferIndex], shortBuffer.Length);
