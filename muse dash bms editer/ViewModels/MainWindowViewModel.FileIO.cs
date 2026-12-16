@@ -197,6 +197,9 @@ public sealed partial class MainWindowViewModel
         SelectedWavItem = null;
         _selectedNotes.Clear();
         NotifySelectionChanged();
+        // 구간 반복은 앞 문서의 마디 위치라 새 문서에서는 뜻이 없다.
+        ResetLoopRange();
+        DocumentNotice = string.Empty;
 
         PullHeaderFromChart();
         InvalidateTimeline();

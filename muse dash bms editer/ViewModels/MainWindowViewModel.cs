@@ -178,6 +178,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isGridSyncFlashVisible;
     [ObservableProperty] private bool _isPlaying;
 
+    // 편집 결과·안내 메시지 (하단 상태줄 오른쪽에 표시).
+    [ObservableProperty] private string _documentNotice = string.Empty;
+
     // 오른쪽 패널 비디오 프리뷰
     [ObservableProperty] private string? _videoFilePath;
     [ObservableProperty] private string? _videoFileName;
@@ -321,6 +324,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _timeline = null;
         _sortedNoteSecondsCache = null;
         OnPropertyChanged(nameof(Timeline));
+        // 구간 반복 길이(초)는 BPM·변속에 따라 달라진다.
+        OnPropertyChanged(nameof(LoopRangeText));
         UpdateGridFitAdvice();
     }
 

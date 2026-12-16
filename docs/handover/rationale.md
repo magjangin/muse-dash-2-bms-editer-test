@@ -46,6 +46,10 @@
    - **키음 디코딩 실패 재시도**: 잠긴 WAV 디코딩 실패를 영구 캐시하지 않고 2초 뒤 재시도(`KeySoundPlayer.GetOrLoad`).
    - **임시 파일 안전 청소**: `SafeFileWriter.CleanStaleTempFiles` 는 `<차트파일명>.<32자리 hex>.tmp` 형식과 정확히 맞고 1시간 넘은 것만 청소, 설정 임시 파일은 1일 지난 것만 정리.
    - **자동 저장 meta 유실 복구**: `meta.json`이 깨져도 차트가 있으면 `FallbackMeta`로 제목 없음 복구, 차트 없는 빈 폴더는 1일 뒤 정리.
+14. **구간 반복(A-B)** (2026-12-16, [`MainWindowViewModel.Loop.cs`](../../muse%20dash%20bms%20editer/ViewModels/MainWindowViewModel.Loop.cs), [`TimelineControlBase.LoopRegion.cs`](../../muse%20dash%20bms%20editer/Views/Controls/TimelineControlBase.LoopRegion.cs)): `rhythm bms editer` 에서 시작해 `upstream`(MD1)에 넣은 것과 **같은 파일·같은 이름**으로 옮겼습니다. 나중에 `upstream` 을 머지할 때 같은 내용으로 겹치게 하려는 것입니다.
+   - 구간은 **마디 위치**로 듭니다. 초로 들면 BPM·오프셋을 바꿀 때 다른 마디를 가리킵니다. 커서 → 마디는 `음원 시각 + 오프셋`(커서가 그려지는 자리)입니다.
+   - 되돌리기는 `UpdatePlaybackPosition` 이 커서를 B 너머로 옮기기 전에 B 바로 앞까지의 키음을 울리고 `PlayFrom(A)` 를 부릅니다. 키음을 예약하지 않고 틱마다 바로 울리므로 되돌아갈 때 틈이 거의 없습니다. 재생은 음원 끝에서 멈추므로 구간 끝은 `OggDurationSeconds` 에서 자릅니다.
+   - MD1 에서 함께 가져온 것: 상태 표시줄 안내 `DocumentNotice`, 테스트용 `InternalsVisibleTo` 와 internal `UseAudioForTest`·`RefreshPlaybackPosition`.
 
 ---
 

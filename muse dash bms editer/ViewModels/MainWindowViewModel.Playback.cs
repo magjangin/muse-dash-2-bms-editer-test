@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using CommunityToolkit.Mvvm.Input;
 using bms_editer.Models;
+using bms_editer.Services;
 
 namespace bms_editer.ViewModels;
 
@@ -13,6 +14,13 @@ public sealed partial class MainWindowViewModel
         if (_audioPlayer is null)
         {
             UserMessageRequested?.Invoke("재생할 음원이 없습니다. 먼저 OGG 를 여십시오.");
+            return;
+        }
+
+        // 구간 반복이 켜져 있으면 커서가 구간 안일 때만 그 자리에서, 밖이면 구간 시작(A)에서 튼다.
+        if (TryGetLoopSeconds(out var loopStart, out var loopEnd))
+        {
+            PlayFrom(LoopPlayStart(IsPlaybackCursorVisible ? PlaybackPositionSeconds : loopStart, loopStart, loopEnd));
             return;
         }
 
@@ -102,6 +110,18 @@ public sealed partial class MainWindowViewModel
         return true;
     }
 
+    // 테스트가 재생 타이머 한 틱을 직접 돌린다. (DispatcherTimer 는 헤드리스 xUnit 에서 돌지 않는다)
+    internal void RefreshPlaybackPosition() => UpdatePlaybackPosition();
+
+    // 테스트가 파일 없이 무음 음원을 붙인다. LoadOggAsync 는 진짜 OGG 파일을 풀어야 해서 길이를 마음대로 못 정한다.
+    internal void UseAudioForTest(OggAudioData data)
+    {
+        StopPlayback(resetCursor: true);
+        _audioPlayer?.Dispose();
+        _audioPlayer = new OggAudioPlayer(data);
+        OggDurationSeconds = data.DurationSeconds;
+    }
+
     private void UpdatePlaybackPosition()
     {
         if (_audioPlayer is null)
@@ -125,6 +145,19 @@ public sealed partial class MainWindowViewModel
         if (!double.IsFinite(currentSec))
             currentSec = _lastPlaybackPositionSeconds;
         currentSec = Math.Max(currentSec, _lastPlaybackPositionSeconds);
+
+        // 구간 끝(B)에 닿았으면 커서를 B 너머로 옮기지 않고 시작(A)으로 되돌린다.
+        // B 바로 앞까지의 키음은 먼저 울린다. A 의 키음은 PlayFrom 뒤 첫 틱이 [A, 지금) 으로 울린다.
+        if (TryGetLoopSeconds(out var loopStart, out var loopEnd)
+            && ShouldWrapLoop(_playbackStartSeconds, currentSec, loopStart, loopEnd))
+        {
+            var (tailFrom, tailTo) = KeySoundWindow(_lastPlaybackPositionSeconds, loopEnd);
+            if (tailTo > tailFrom)
+                PlayNotesInTimeRange(tailFrom + AudioOffsetSeconds, tailTo + AudioOffsetSeconds);
+
+            PlayFrom(loopStart);
+            return;
+        }
 
         PlaybackPositionSeconds = currentSec;
 
