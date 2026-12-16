@@ -22,6 +22,10 @@
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="muse dash bms editer.Tests" />
+  </ItemGroup>
+
   <!-- 게임 프로파일(홀드 짝 규칙)은 exe 안에 넣는다.
        옆 폴더에만 두면 exe 만 복사해 간 사용자는 홀드가 하나도 안 잡히는데 이유가 화면에 없다.
        AvaloniaResource 가 아니라 EmbeddedResource 인 이유: Avalonia 런타임을 띄우지 않고도

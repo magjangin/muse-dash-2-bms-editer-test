@@ -1,6 +1,6 @@
 # Muse Dash 2 BMS Editor — Agent Guide
 
-*Muse Dash 2* 대응 커스텀 BMS 차트 에디터(.NET 10.0 / Avalonia UI 12.2.1 / SkiaSharp, Windows x64, `v0.2.15` · 테스트 599개). `muse dash bms editer` (`upstream` `664f0c8`)의 2026-11-15 포크이며, 현재 대상 게임 사양은 MD1 기준(`Unity 2021+ Il2Cpp`, `.bms` 지상 `13`/공중 `14` 채널)으로 유지 중입니다.
+*Muse Dash 2* 대응 커스텀 BMS 차트 에디터(.NET 10.0 / Avalonia UI 12.2.1 / SkiaSharp, Windows x64, `v0.2.15` · 테스트 632개). `muse dash bms editer` (`upstream` `664f0c8`)의 2026-11-15 포크이며, 현재 대상 게임 사양은 MD1 기준(`Unity 2021+ Il2Cpp`, `.bms` 지상 `13`/공중 `14` 채널)으로 유지 중입니다.
 
 ## 상시 불변식 (Always-On Invariants)
 
@@ -21,7 +21,7 @@
 
 ## 주요 빌드 · 테스트 · 배포 명령
 
-* **단위 테스트**: `dotnet test "muse dash bms editer.slnx"` (599개, `SilentTestRun` 자동 무음 · 소리 확인 시 `BMSEDITER_TEST_SOUND=1`, 앱 직접 실행 시 에이전트/CI 환경 자동 무음·사람 실행 소리 출력, 강제 `BMSEDITER_MUTE=1`/`0`)
+* **단위 테스트**: `dotnet test "muse dash bms editer.slnx"` (632개, `SilentTestRun` 자동 무음 · 소리 확인 시 `BMSEDITER_TEST_SOUND=1`, 앱 직접 실행 시 에이전트/CI 환경 자동 무음·사람 실행 소리 출력, 강제 `BMSEDITER_MUTE=1`/`0`)
 * **1번 개인용 빌드 / 실행**: `build_personal.bat` / `run_personal.bat`
 * **2번 릴리즈용 빌드**: `build_release.bat`
 * **1·2번 전체 클린 패키징**: `build_publish.bat`
@@ -34,7 +34,7 @@
 | :--- | :--- | :--- |
 | 포크 · 게임 사양 · 구조 | [fork-and-architecture.md](docs/handover/fork-and-architecture.md) | `upstream`/`origin` 규칙, `AppIdentity` 분리 항목, MD2 미확인 경고 및 MD1 기준 사양, 디렉터리 구조 |
 | 패키징 · 스크립트 · 에셋 | [packaging-and-assets.md](docs/handover/packaging-and-assets.md) | 1·2·3대 패키징 규칙 상세, `build_*.bat` 가이드, UID(`zzxxyy`) 및 [`NoteIcons.cs`](muse%20dash%20bms%20editer/Services/NoteIcons.cs) 5단계 탐색 |
-| 설계 의도 · 우회 이유 | [rationale.md](docs/handover/rationale.md) | 저장/인코딩, `OverlayLayer` 최적화, 자동저장/단일인스턴스, 파일연결 복구, Undo 예산 등 13개 Rationale |
+| 설계 의도 · 우회 이유 | [rationale.md](docs/handover/rationale.md) | 저장/인코딩, `OverlayLayer` 최적화, 자동저장/단일인스턴스, 파일연결 복구, Undo 예산, 구간 반복 등 14개 Rationale |
 | 실패 이력 · 주의사항 | [dead-ends.md](docs/handover/dead-ends.md) | 중복 삽질 방지용 Dead Ends (Single-File 리네임, 뷰포트 컬링 함정, 파형 온셋선/속도 동그라미 등) |
 | 검증 · 감사 이력 · 체크 | [verification-checklist.md](docs/handover/verification-checklist.md) | `v0.2.4`~`v0.2.8` 감사 내역, 551개 테스트 현황, `build_publish.ps1` 검증 및 문서 갱신 규칙 |
 | 전체 문서 허브 | [docs/README.md](docs/README.md) | 아키텍처, 게임별 모딩 가이드(`muse_dash.md` 등), 사양서, 계획서, 이슈 트래커 전체 인덱스 |
