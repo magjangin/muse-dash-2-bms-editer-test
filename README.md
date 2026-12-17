@@ -1,3 +1,5 @@
+[한국어](README.md) · [English](README.en.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
+
 <div align="center">
   <img src="muse%20dash%20bms%20editer/Assets/icon.png" alt="Muse Dash 2 BMS Editer Icon" width="128" />
   <h1>🎵 Muse Dash 2 BMS Editer</h1>
