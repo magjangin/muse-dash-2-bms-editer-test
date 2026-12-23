@@ -6,7 +6,7 @@
 
 * **현재 버전**: v0.2.15 (`.csproj` 의 `Version`, 원본 뮤즈 대시 1 에디터는 v0.2.2). **테스트 590개 전부 통과** (2026-12-10, `dotnet test -c Release`). 원본은 `upstream/main` v0.2.1 코드 패치(`ce4c383`, `770cd7f`)까지 통합 및 포크 사양 유지.
   - **v0.2.11~v0.2.15 연속 감사 보강**:
-    - `v0.2.11`: Avalonia 12.2.1 `Bitmap.Save` deprecated(CS0618) 경고를 `PngBitmapEncoderOptions.Default`로 교체해 빌드 경고 0개 달성 및 버전 표기 동기화.
+    - `v0.2.11`: Avalonia 12.2.2 `Bitmap.Save` deprecated(CS0618) 경고를 `PngBitmapEncoderOptions.Default`로 교체해 빌드 경고 0개 달성 및 버전 표기 동기화.
     - `v0.2.12`: `MainWindow` 종료(`Closed`) 시 `_isClosed` 가드 및 `_boundVm`·`Waveform.ScrubRequested` 구독 명시 해제, `ScrollEditorToRatio`/`OnEditorWheelTunnel`/`OnExternalOpenRequested` 비유한·닫힘 가드 보강(`AuditV0212Tests` 3개 추가).
     - `v0.2.13`: `OggAudioPlayer` `_disposed` 가드 및 `StopLocked` `try/finally` 중첩으로 `GCHandle` 핀 누수 차단, `NoteIconCatalog.Find` 예외 시 `WriteableBitmap` 즉시 해제(`AuditV0213Tests` 3개 추가).
     - `v0.2.14`: `BmsWriter.Write` 및 `HoldPairingEngine.Pair`의 반복 LINQ(`GroupBy`/`OrderBy`/`ToList`)·O(N·P) 스캔 제거(`AuditV0214Tests` 3개 추가).

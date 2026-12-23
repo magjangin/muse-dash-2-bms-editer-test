@@ -38,3 +38,9 @@
 | 실패 이력 · 주의사항 | [dead-ends.md](docs/handover/dead-ends.md) | 중복 삽질 방지용 Dead Ends (Single-File 리네임, 뷰포트 컬링 함정, 파형 온셋선/속도 동그라미 등) |
 | 검증 · 감사 이력 · 체크 | [verification-checklist.md](docs/handover/verification-checklist.md) | `v0.2.4`~`v0.2.8` 감사 내역, 551개 테스트 현황, `build_publish.ps1` 검증 및 문서 갱신 규칙 |
 | 전체 문서 허브 | [docs/README.md](docs/README.md) | 아키텍처, 게임별 모딩 가이드(`muse_dash.md` 등), 사양서, 계획서, 이슈 트래커 전체 인덱스 |
+
+## 화면 모양 (2026-12-23)
+
+- `Styles/Hwa.axaml`은 도구 31곳이 함께 쓰는 공통 모양이다(버튼·탭 크기, 카드, 순서 번호, 빈 목록 안내). **이 저장소에서만 고치지 말 것.** 이 도구에만 필요한 모양은 `App.axaml`이나 화면 파일에 둔다. 강조색과 바탕색은 `App.axaml`의 `FluentTheme.Palettes`에 있다.
+- 빈 목록에는 다음에 할 일을 적는다(`StackPanel Classes="empty"`). 목록 항목 수 바인딩은 `IsVisible="{Binding !#목록이름.ItemCount}"`.
+- 화면 확인은 Avalonia.Headless로 실제 앱을 창 없이 띄워 그림으로 뽑아서 했다(어두운 테마). 마우스로 직접 눌러 보는 실기는 하지 않았다.
