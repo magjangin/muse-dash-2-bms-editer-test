@@ -254,9 +254,13 @@ public static class WavDecoder
         return result;
     }
 
+    // 악성/손상 WAV 헤더(예: sampleRate = 1)로 인한 초대형 리샘플링 할당(OOM)을 막는다.
+    private const int MinSupportedSampleRate = 1000;
+    private const int MaxResampledFrames = TargetSampleRate * 60 * 30; // 최대 30분
+
     private static short[] ResampleToStereo44100(float[] source, int sourceChannels, int sourceSampleRate)
     {
-        if (sourceChannels <= 0 || sourceSampleRate <= 0) return Array.Empty<short>();
+        if (sourceChannels <= 0 || sourceSampleRate < MinSupportedSampleRate) return Array.Empty<short>();
 
         var sourceFrames = source.Length / sourceChannels;
         if (sourceFrames == 0) return Array.Empty<short>();
@@ -268,8 +272,14 @@ public static class WavDecoder
         }
         else
         {
-            targetFrames = (int)Math.Round((double)sourceFrames * TargetSampleRate / sourceSampleRate);
+            var computed = Math.Round((double)sourceFrames * TargetSampleRate / sourceSampleRate);
+            if (!double.IsFinite(computed) || computed <= 0 || computed > MaxResampledFrames)
+                return Array.Empty<short>();
+            targetFrames = (int)computed;
         }
+
+        if (targetFrames > MaxResampledFrames)
+            return Array.Empty<short>();
 
         var output = new short[targetFrames * TargetChannels];
 
@@ -315,8 +325,10 @@ public static class WavDecoder
                 }
             }
 
-            output[i * 2] = (short)(Math.Clamp(l, -1f, 1f) * short.MaxValue);
-            output[i * 2 + 1] = (short)(Math.Clamp(r, -1f, 1f) * short.MaxValue);
+            var safeL = float.IsFinite(l) ? Math.Clamp(l, -1f, 1f) : 0f;
+            var safeR = float.IsFinite(r) ? Math.Clamp(r, -1f, 1f) : 0f;
+            output[i * 2] = (short)(safeL * short.MaxValue);
+            output[i * 2 + 1] = (short)(safeR * short.MaxValue);
         }
 
         return output;

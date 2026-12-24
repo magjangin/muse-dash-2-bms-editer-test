@@ -218,7 +218,26 @@ public sealed partial class MainWindowViewModel
                 return;
         }
 
-        Chart.WavTable.Remove(key);
+        if (!WavList.Contains(target))
+            return;
+
+        BmsWavItem? remainingSameKey = null;
+        foreach (var item in WavList)
+        {
+            if (!ReferenceEquals(item, target) && string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase))
+                remainingSameKey = item;
+        }
+
+        if (remainingSameKey is not null)
+        {
+            Chart.WavTable.Remove(key);
+            Chart.WavTable[remainingSameKey.Key] = remainingSameKey.FilePath;
+        }
+        else
+        {
+            Chart.WavTable.Remove(key);
+        }
+
         WavList.Remove(target);
         if (ReferenceEquals(SelectedWavItem, target))
             SelectedWavItem = null;
