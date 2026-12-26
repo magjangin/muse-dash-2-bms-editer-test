@@ -113,6 +113,9 @@ public sealed class VideoPreviewControl : Control, IDisposable
 
     public async void LoadVideo(string filePath)
     {
+        if (_disposed)
+            return;
+
         var gen = ++_videoLoadGeneration;
         _pendingVideoPath = filePath;
         _hasVideo = true;
@@ -281,6 +284,9 @@ public sealed class VideoPreviewControl : Control, IDisposable
                 "WebView2");
 
             var environment = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
+            if (_disposed)
+                return;
+
             var controller = await environment.CreateCoreWebView2ControllerAsync(handle.Handle);
 
             // 만드는 사이에 떼어냈으면 여기서 닫는다. 안 그러면 WebView2 프로세스가 남는다.

@@ -283,8 +283,17 @@ public partial class MainWindow
             var item = new MenuItem { Header = new TextBlock { Text = path } };
             item.Click += async (_, _) =>
             {
-                if (DataContext is MainWindowViewModel vm)
+                if (_isClosed || DataContext is not MainWindowViewModel vm)
+                    return;
+
+                try
+                {
                     await OpenChartPathAsync(vm, path);
+                }
+                catch (Exception ex)
+                {
+                    CrashLog.Write(ex, "OpenRecentFile");
+                }
             };
 
             RecentFilesMenu.Items.Add(item);

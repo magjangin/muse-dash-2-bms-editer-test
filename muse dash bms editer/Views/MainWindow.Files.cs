@@ -2,6 +2,7 @@ using System.Linq;
 using System.ComponentModel;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
@@ -205,29 +206,36 @@ public partial class MainWindow
             if (!OperatingSystem.IsWindows())
                 return;
 
-            var exePath = Environment.ProcessPath;
-            if (exePath is null || Path.GetFileName(exePath).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase))
-            {
-                await ConfirmWindow.ShowMessageAsync(
-                    this, "배포된 exe 로 실행했을 때만 연결을 등록할 수 있습니다.", "연결 등록 실패");
-                return;
-            }
-
             try
             {
-                FileAssociation.Register(exePath);
+                var exePath = Environment.ProcessPath;
+                if (exePath is null || Path.GetFileName(exePath).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    await ConfirmWindow.ShowMessageAsync(
+                        this, "배포된 exe 로 실행했을 때만 연결을 등록할 수 있습니다.", "연결 등록 실패");
+                    return;
+                }
+
+                try
+                {
+                    FileAssociation.Register(exePath);
+                }
+                catch (Exception ex)
+                {
+                    await ConfirmWindow.ShowMessageAsync(this, $"등록하지 못했습니다.\n\n{ex.Message}", "연결 등록 실패");
+                    return;
+                }
+
+                await ConfirmWindow.ShowMessageAsync(
+                    this,
+                    "이제 .bms / .bme / .bml 파일의 '연결 프로그램' 목록에 이 에디터가 등록되었습니다.\n\n" +
+                    "기본 연결이 없는 확장자는 자동으로 이 에디터로 연결되며, 다른 프로그램(예: 뮤즈 대시 1 에디터)이 이미 연결되어 있다면 파일 속성의 '연결 프로그램'에서 이 에디터를 골라 주세요.",
+                    "연결 등록 완료");
             }
             catch (Exception ex)
             {
-                await ConfirmWindow.ShowMessageAsync(this, $"등록하지 못했습니다.\n\n{ex.Message}", "연결 등록 실패");
-                return;
+                CrashLog.Write(ex, "RegisterFileAssociation");
             }
-
-            await ConfirmWindow.ShowMessageAsync(
-                this,
-                "이제 .bms / .bme / .bml 파일의 '연결 프로그램' 목록에 이 에디터가 등록되었습니다.\n\n" +
-                "기본 연결이 없는 확장자는 자동으로 이 에디터로 연결되며, 다른 프로그램(예: 뮤즈 대시 1 에디터)이 이미 연결되어 있다면 파일 속성의 '연결 프로그램'에서 이 에디터를 골라 주세요.",
-                "연결 등록 완료");
         }
 
         private async void OnUnregisterFileAssociationClick(object? sender, RoutedEventArgs e)
@@ -237,25 +245,32 @@ public partial class MainWindow
 
             try
             {
-                FileAssociation.Unregister();
+                try
+                {
+                    FileAssociation.Unregister();
+                }
+                catch (Exception ex)
+                {
+                    await ConfirmWindow.ShowMessageAsync(this, $"연결을 해제하지 못했습니다.\n\n{ex.Message}", "연결 해제 실패");
+                    return;
+                }
+
+                await ConfirmWindow.ShowMessageAsync(
+                    this,
+                    "이 에디터에 등록된 .bms / .bme / .bml 파일 연결을 해제했습니다.",
+                    "연결 해제 완료");
             }
             catch (Exception ex)
             {
-                await ConfirmWindow.ShowMessageAsync(this, $"연결을 해제하지 못했습니다.\n\n{ex.Message}", "연결 해제 실패");
-                return;
+                CrashLog.Write(ex, "UnregisterFileAssociation");
             }
-
-            await ConfirmWindow.ShowMessageAsync(
-                this,
-                "이 에디터에 등록된 .bms / .bme / .bml 파일 연결을 해제했습니다.",
-                "연결 해제 완료");
         }
 
         private void OnKeyboardSpeedClick(object? sender, RoutedEventArgs e)
         {
             if (DataContext is MainWindowViewModel vm
                 && sender is MenuItem { Tag: string tag }
-                && int.TryParse(tag, out var speed))
+                && int.TryParse(tag, NumberStyles.Integer, CultureInfo.InvariantCulture, out var speed))
             {
                 vm.KeyboardImportSpeed = speed;
             }
@@ -381,21 +396,27 @@ public partial class MainWindow
         // 저장 대화상자가 걸렸다. 곡 제목에는 흔한 글자들이다.
         private static readonly HashSet<string> WindowsReservedFileNames = new(StringComparer.OrdinalIgnoreCase)
         {
-            "CON", "PRN", "AUX", "NUL",
+            "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
             "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
             "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
         };
 
-        private static string ToSafeFileName(string? title)
+        internal static string ToSafeFileName(string? title)
         {
             if (string.IsNullOrWhiteSpace(title))
                 return "chart";
 
-            var safe = new string(title.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).ToArray()).Trim();
+            var invalidChars = Path.GetInvalidFileNameChars();
+            var safe = new string(title.Select(c => invalidChars.Contains(c) ? '_' : c).ToArray()).Trim().TrimEnd(' ', '.');
 
-            // 전부 걸러졌거나 점만 남은 경우, 또는 Windows 예약 장치명.
-            var trimmedDots = safe.Trim('.');
-            if (trimmedDots.Length == 0 || WindowsReservedFileNames.Contains(trimmedDots))
+            // 전부 걸러졌거나 점/공백만 남은 경우.
+            if (safe.Length == 0)
+                return "chart";
+
+            // Windows 예약 장치명은 확장자가 붙거나("CON.bms") 뒤에 공백이 있어도("AUX .txt") 예약명이다.
+            var dotIndex = safe.IndexOf('.');
+            var baseName = (dotIndex >= 0 ? safe[..dotIndex] : safe).TrimEnd(' ');
+            if (WindowsReservedFileNames.Contains(baseName))
                 return "chart";
 
             return safe;

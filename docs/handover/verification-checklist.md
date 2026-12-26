@@ -4,8 +4,10 @@
 
 ## 7. 검증 현황 & 문서 점검 체크리스트
 
-* **현재 버전**: v0.2.16 (`.csproj` 의 `Version`, 원본 뮤즈 대시 1 에디터는 v0.2.33). **테스트 633개 전부 통과** (2026-12-25, `dotnet test -c Release`). 원본은 `upstream/main` v0.2.1 코드 패치(`ce4c383`, `770cd7f`)까지 통합 및 포크 사양 유지.
-  - **v0.2.11~v0.2.16 연속 감사 보강**:
+* **현재 버전**: v0.2.18 (`.csproj` 의 `Version`, 원본 뮤즈 대시 1 에디터는 v0.2.33). **테스트 651개 전부 통과** (2026-12-26, `dotnet test -c Release`). 원본은 `upstream/main` v0.2.1 코드 패치(`ce4c383`, `770cd7f`)까지 통합 및 포크 사양 유지.
+  - **v0.2.11~v0.2.18 연속 감사 보강**:
+    - `v0.2.18`: `MainWindow.Files.ToSafeFileName` Windows 예약 장치명(`CONIN$`/`CONOUT$`, 확장자·뒤 공백 포함 예약명 `CON.bms`/`AUX .txt`) 및 끝 점·공백 정규화, `OnKeyboardSpeedClick` `CultureInfo.InvariantCulture` 적용, `OnRegisterFileAssociationClick`/`OnUnregisterFileAssociationClick`/최근 파일 클릭 `async void` 전체 예외 격리, `KeySoundPlayer.PreloadAsync` `Dispose` 후 CTS 누수 및 `ObjectDisposedException` 경합 방어, `VideoPreviewControl` `LoadVideo`/`InitializeWebViewAsync` 종료 가드, `NoteIconImporter` 정규식 ASCII `[0-9]`·`CultureInvariant`·1초 타임아웃 적용, `.gitignore` 비밀키 패턴 추가(`AuditV0218Tests` 18건 추가).
+    - `v0.2.17`: `WavSearch`·`BmsParser`·`BmsParser.Encoding`·`SceneSwap` 정규식 `CultureInvariant`/ASCII 숫자 및 `NoteIconImporter`·`NoteSearchViewModel` 정수 파싱 `InvariantCulture` 적용.
     - `v0.2.16`: `OggDecoder` 손상 granule 과다 할당 방어(`MaxExpansionRatio = 128`)·`FileShare.ReadWrite | FileShare.Delete` 공유 읽기 및 생성 실패 시 스트림 즉시 해제, `WavDecoder.ResampleToStereo44100` 최소 샘플레이트(`1000Hz`)·30분 상한·`float.IsFinite` 가드 추가, `MainWindowViewModel.RemoveWavAsync` 존재 여부 확인 및 동일 키 대체 정의 보존.
     - `v0.2.11`: Avalonia 12.2.2 `Bitmap.Save` deprecated(CS0618) 경고를 `PngBitmapEncoderOptions.Default`로 교체해 빌드 경고 0개 달성 및 버전 표기 동기화.
     - `v0.2.12`: `MainWindow` 종료(`Closed`) 시 `_isClosed` 가드 및 `_boundVm`·`Waveform.ScrubRequested` 구독 명시 해제, `ScrollEditorToRatio`/`OnEditorWheelTunnel`/`OnExternalOpenRequested` 비유한·닫힘 가드 보강(`AuditV0212Tests` 3개 추가).

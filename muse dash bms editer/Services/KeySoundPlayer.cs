@@ -145,12 +145,18 @@ public sealed unsafe partial class KeySoundPlayer : IDisposable
         _missingUntil.Clear();
     }
 
-    private CancellationToken ResetPreloadToken()
+    private CancellationToken? ResetPreloadToken()
     {
         lock (_preloadLock)
         {
             _preloadCts?.Cancel();
             _preloadCts?.Dispose();
+            if (_isDisposed)
+            {
+                _preloadCts = null;
+                return null;
+            }
+
             _preloadCts = new CancellationTokenSource();
             return _preloadCts.Token;
         }
@@ -168,12 +174,24 @@ public sealed unsafe partial class KeySoundPlayer : IDisposable
 
     public void PreloadAsync(IEnumerable<string> filePaths)
     {
+        if (_isDisposed)
+            return;
+
         var snapshot = filePaths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var token = ResetPreloadToken();
+        if (snapshot.Length == 0)
+            return;
+
+        var tokenValue = ResetPreloadToken();
+        if (tokenValue is not { } token)
+            return;
+
         var generation = Interlocked.Read(ref _cacheGeneration);
 
         Task.Run(() =>
         {
+            if (_isDisposed || token.IsCancellationRequested || Interlocked.Read(ref _cacheGeneration) != generation)
+                return;
+
             var options = new ParallelOptions
             {
                 MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2),
@@ -197,6 +215,10 @@ public sealed unsafe partial class KeySoundPlayer : IDisposable
             catch (OperationCanceledException)
             {
                 // 차트가 바뀌거나 닫히면 이전 프리로드를 조용히 멈춘다.
+            }
+            catch (ObjectDisposedException)
+            {
+                // ClearCache/Dispose 와 시작 시점이 겹쳐 토큰 소스가 먼저 해제된 경우 조용히 종료한다.
             }
         });
     }
