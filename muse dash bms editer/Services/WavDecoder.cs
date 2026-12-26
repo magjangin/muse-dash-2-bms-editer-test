@@ -13,6 +13,9 @@ public static class WavDecoder
     public const int TargetSampleRate = 44100;
     public const int TargetChannels = 2;
 
+    // 키음 하나에 512MB 를 넘는 PCM 은 없다. 손상된 헤더나 잘못 고른 파일을 통째로 메모리에 올리지 않는다.
+    internal const long MaxDataChunkBytes = 512L * 1024 * 1024;
+
     public static PcmAudioData? Decode(string filePath)
     {
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
@@ -59,6 +62,9 @@ public static class WavDecoder
 
                 if (chunkId == "fmt ")
                 {
+                    if (safeChunkSize < 16)
+                        return null;
+
                     audioFormat = reader.ReadInt16();
                     channels = reader.ReadInt16();
                     sampleRate = reader.ReadInt32();
@@ -69,11 +75,11 @@ public static class WavDecoder
                     var readBytes = 16;
 
                     // WAVE_FORMAT_EXTENSIBLE (0xFFFE) 처리
-                    if (audioFormat == -2 || audioFormat == unchecked((short)0xFFFE))
+                    if ((audioFormat == -2 || audioFormat == unchecked((short)0xFFFE)) && safeChunkSize >= 18)
                     {
                         var extraSize = reader.ReadInt16();
                         readBytes += 2;
-                        if (extraSize >= 22)
+                        if (extraSize >= 22 && safeChunkSize >= readBytes + 22)
                         {
                             reader.ReadInt16(); // validBitsPerSample
                             reader.ReadInt32(); // channelMask
@@ -90,6 +96,9 @@ public static class WavDecoder
                 }
                 else if (chunkId == "data")
                 {
+                    if (safeChunkSize > MaxDataChunkBytes)
+                        return null;
+
                     dataBytes = reader.ReadBytes(safeChunkSize);
                     break;
                 }
@@ -171,7 +180,7 @@ public static class WavDecoder
 
             var frameCount = sampleCount / data.Channels;
             var sourceFrames = new float[frameCount * data.Channels];
-            for (var i = 0; i < sampleCount; i++)
+            for (var i = 0; i < sourceFrames.Length; i++)
             {
                 sourceFrames[i] = shorts[i] / 32768f;
             }
