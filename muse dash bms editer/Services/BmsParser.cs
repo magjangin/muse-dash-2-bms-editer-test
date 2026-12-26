@@ -22,50 +22,50 @@ public sealed record BmsParseResult(BmsChart Chart, IReadOnlyList<BmsWavItem> Wa
 
 public static partial class BmsParser
 {
-    [GeneratedRegex(@"^#WAV([0-9a-zA-Z]{2,3})\s+(.*)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^#WAV([0-9a-zA-Z]{2,3})\s+(.*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex WavRegex();
 
-    [GeneratedRegex(@"^#TITLE\s+(.*)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^#TITLE\s+(.*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TitleRegex();
 
-    [GeneratedRegex(@"^#ARTIST\s+(.*)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^#ARTIST\s+(.*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ArtistRegex();
 
-    [GeneratedRegex(@"^#BPM\s+([0-9\.]+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^#BPM\s+([0-9\.]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex BpmRegex();
 
     // #BPMxx 확장 BPM 표. "#BPM " 과 달리 번호가 붙으므로 위 정규식과 겹치지 않는다.
     // 이 줄은 원문 보존 대상으로도 남는다(IsConsumedHeader 에 넣지 않는다).
     // 읽어두는 이유는 저장이 아니라 채널 08 의 BPM 변화를 풀어내기 위해서다.
-    [GeneratedRegex(@"^#BPM([0-9a-zA-Z]{2})\s+([0-9\.]+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^#BPM([0-9a-zA-Z]{2})\s+([0-9\.]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ExtendedBpmRegex();
 
-    [GeneratedRegex(@"^#GENRE\s+(.*)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^#GENRE\s+(.*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex GenreRegex();
 
     // #PLAYLEVEL 과 겹치지 않는다. "#PLAYER" 뒤에는 반드시 공백이 와야 한다.
-    [GeneratedRegex(@"^#PLAYER\s+([0-9]+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^#PLAYER\s+([0-9]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex PlayerRegex();
 
-    [GeneratedRegex(@"^#RANK\s+([0-9]+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^#RANK\s+([0-9]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RankRegex();
 
-    [GeneratedRegex(@"^#PLAYLEVEL\s+(.*)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^#PLAYLEVEL\s+(.*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex PlayLevelRegex();
 
-    [GeneratedRegex(@"^#BMSEDITER_OFFSET\s+([-+0-9\.]+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^#BMSEDITER_OFFSET\s+([-+0-9\.]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex AudioOffsetRegex();
 
     // 마디는 보통 세 자리지만, 규격을 넘겨 네 자리를 쓰는 차트가 실제로 있다.
     // 세 자리로만 받으면 해석에 실패해서 "에디터가 모르는 줄"이 되고,
     // 저장할 때 데이터 줄이 아니라 파일 맨 위 헤더 블록으로 끌려 올라갔다.
-    [GeneratedRegex(@"^#([0-9]{3,})([0-9a-zA-Z]{2}):(.*)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^#([0-9]{3,})([0-9a-zA-Z]{2}):(.*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex DataRegex();
 
     // 갈래를 나누는 제어 줄. 어느 갈래가 뽑힐지는 해석하지 않고, 줄마다 어느 갈래 안에 있는지(BranchId)만 적는다.
     [GeneratedRegex(
         @"^#(?:RANDOM|SETRANDOM|ENDRANDOM|RONDAM|IF|ELSEIF|ELSE|ENDIF|SWITCH|SETSWITCH|CASE|SKIP|DEF|ENDSW)(?:\s|$)",
-        RegexOptions.IgnoreCase)]
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ControlFlowRegex();
 
     public const int MaxMeasureNumber = 9999;
@@ -176,7 +176,7 @@ public static partial class BmsParser
             var playerMatch = PlayerRegex().Match(line);
             if (playerMatch.Success)
             {
-                if (int.TryParse(playerMatch.Groups[1].Value, out var tempPlayer))
+                if (int.TryParse(playerMatch.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var tempPlayer))
                     chart.Header.Player = tempPlayer;
                 continue;
             }
@@ -184,7 +184,7 @@ public static partial class BmsParser
             var rankMatch = RankRegex().Match(line);
             if (rankMatch.Success)
             {
-                if (int.TryParse(rankMatch.Groups[1].Value, out var tempRank))
+                if (int.TryParse(rankMatch.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var tempRank))
                     chart.Header.Rank = tempRank;
                 continue;
             }
@@ -260,7 +260,7 @@ public static partial class BmsParser
 
             // 숫자가 int 범위나 허용 마디 상한(9999)을 넘는 마디 번호. 줄 하나 때문에 파일 전체를 못 여는 일이 없게 보존줄로 넘긴다.
             var measureNum = 0;
-            if (!dataMatch.Success || !int.TryParse(dataMatch.Groups[1].Value, out measureNum) || measureNum > MaxMeasureNumber)
+            if (!dataMatch.Success || !int.TryParse(dataMatch.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out measureNum) || measureNum > MaxMeasureNumber)
             {
                 // 갈래를 나누는 제어 줄
                 if (ControlFlowRegex().IsMatch(line))

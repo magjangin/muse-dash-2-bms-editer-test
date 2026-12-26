@@ -20,19 +20,19 @@ public static partial class WavSearch
         'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
     ];
 
-    [GeneratedRegex(@"^\d+_")]
+    [GeneratedRegex(@"^[0-9]+_", RegexOptions.CultureInvariant)]
     private static partial Regex LeadingCode();
 
-    [GeneratedRegex(@"(_boss)?_dt[\d.]+$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(_boss)?_dt[0-9.]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TrailingDelta();
 
-    [GeneratedRegex(@"^(\d{2})\d{4}_")]
+    [GeneratedRegex(@"^([0-9]{2})[0-9]{4}_", RegexOptions.CultureInvariant)]
     private static partial Regex SceneCode();
 
-    [GeneratedRegex(@"^\d+번 씬\s*")]
+    [GeneratedRegex(@"^[0-9]+번 씬\s*", RegexOptions.CultureInvariant)]
     private static partial Regex SceneWords();
 
-    [GeneratedRegex(@"스피드(\d)")]
+    [GeneratedRegex(@"스피드([0-9])", RegexOptions.CultureInvariant)]
     private static partial Regex SpeedWord();
 
     // 확장자, 앞의 코드, 뒤의 _dt 를 떼고 남은 이름. 규칙에 안 맞는 파일명은

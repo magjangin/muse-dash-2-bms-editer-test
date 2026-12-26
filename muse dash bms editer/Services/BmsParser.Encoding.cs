@@ -28,7 +28,7 @@ public static partial class BmsParser
         new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     // 인코딩을 가릴 때만 쓰는, #WAV/#BMP 줄의 파일명 추출용.
-    [GeneratedRegex(@"^#(?:WAV|BMP)[0-9a-zA-Z]{2,3}\s+(.+)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^#(?:WAV|BMP)[0-9a-zA-Z]{2,3}\s+(.+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex MediaLineRegex();
 
     // 노트만 훑어보려는 쪽(건반 BMS 다운믹서)이 쓰는 입구.
