@@ -21,6 +21,9 @@ public static class KeyboardChartReader
     public static readonly IReadOnlyList<string> KeyChannelsLeftToRight =
         new[] { "16", "11", "12", "13", "14", "15", "18", "19" };
 
+    private static readonly HashSet<string> KeyChannelSet =
+        new(KeyChannelsLeftToRight, StringComparer.OrdinalIgnoreCase);
+
     private static readonly Regex DataLine =
         new(@"^#(\d{3,})([0-9A-Za-z]{2}):\s*([0-9A-Za-z]+)\s*$", RegexOptions.Compiled);
 
@@ -39,14 +42,17 @@ public static class KeyboardChartReader
         if (!File.Exists(filePath))
             return (ReadLines(Array.Empty<string>(), filePath), BmsParser.Parse(filePath));
 
-        var (lines, encoding, newLine, directory, mediaPathIndex) = BmsParser.ReadLinesWithMetadata(filePath);
-        return (ReadLines(lines, filePath), BmsParser.ParseLines(lines, encoding, directory, mediaPathIndex, newLine));
+        var (lines, encoding, newLine, directory, media) = BmsParser.ReadLinesWithMetadata(filePath);
+        return (ReadLines(lines, filePath), BmsParser.ParseLines(lines, encoding, directory, media, newLine));
     }
 
     internal static KeyboardChart ReadLines(string[] lines, string filePath)
     {
         // 어느 게임 차트인지 먼저 안다. 그 게임이 노트로 읽지 않는 채널을 거르는 데 필요하다.
+        // 단 출력 대상인 Muse Dash 자신은 건반 입력 소스가 아니므로, "Muse Dash" 폴더 아래 둔 4K/7K BMS 에서 오탐하지 않게 제외한다.
         var profile = GameProfileCatalog.Default.DetectFromPath(filePath);
+        if (string.Equals(profile?.Id, "muse_dash", StringComparison.OrdinalIgnoreCase))
+            profile = null;
 
         var header = ScanHeaders(lines);
         var warnings = new List<string>();
@@ -56,7 +62,11 @@ public static class KeyboardChartReader
         // (스타트레일 02/03 · 건볼트 02/19). 그 규칙은 이미 게임 프로파일에 있고,
         // 짝 맞추는 엔진도 이미 있다. 여기서 다시 적지 않고 그대로 돌린다.
         if (profile is not null)
+        {
             ApplyProfileHolds(notes, header.WavTexts, profile, warnings);
+            var remainingChannels = new HashSet<string>(notes.Select(n => n.Channel), StringComparer.OrdinalIgnoreCase);
+            channels = KeyChannelsLeftToRight.Where(remainingChannels.Contains).ToArray();
+        }
 
         return new KeyboardChart(
             notes, channels, header.Title, header.Bpm, measureCount, header.WavTexts, profile, warnings);
@@ -97,7 +107,10 @@ public static class KeyboardChartReader
                     break;
             }
 
-            if (name.StartsWith("WAV", StringComparison.Ordinal) && name.Length > 3)
+            if (name.StartsWith("WAV", StringComparison.Ordinal)
+                && name.Length is 5 or 6
+                && !name.Equals("WAVCMD", StringComparison.Ordinal)
+                && value.Length > 0)
             {
                 wavKeyLength = Math.Max(wavKeyLength, name.Length - 3);
                 wavTexts[name[3..]] = value;
@@ -115,10 +128,15 @@ public static class KeyboardChartReader
 
         for (var i = 0; i < lines.Length; i++)
         {
-            var match = DataLine.Match(lines[i].Trim());
+            var trimmed = lines[i].Trim();
+            if (trimmed.Length < 7 || trimmed[0] != '#' || !char.IsAsciiDigit(trimmed[1]))
+                continue;
+
+            var match = DataLine.Match(trimmed);
             if (!match.Success
                 || !int.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var measure)
-                || measure < 0 || measure > BmsParser.MaxMeasureNumber)
+                || measure < 0
+                || measure > BmsParser.MaxMeasureNumber)
             {
                 continue;
             }
@@ -159,16 +177,17 @@ public static class KeyboardChartReader
         var ignoredByGame = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         var has3DigitWav = header.WavKeyLength >= 3;
+        var has2DigitWav = header.WavTexts.Keys.Any(key => key.Length < 3);
         foreach (var (measure, channel, data) in DataLinesInOrder(lines))
         {
-            var chunkSize = BmsParser.DetermineChunkSize(data, has3DigitWav, header.WavTexts);
+            var chunkSize = BmsParser.DetermineChunkSize(data, has3DigitWav, has2DigitWav, header.WavTexts);
             var slots = data.Length / chunkSize;
             if (slots == 0)
                 continue;
 
             string Code(int slot) => data.Substring(slot * chunkSize, chunkSize);
 
-            if (!KeyChannelsLeftToRight.Contains(channel))
+            if (!KeyChannelSet.Contains(channel))
             {
                 // 2P 쪽(21~29 · 61~69)은 뮤즈 대시에 자리가 없다. 한 번만 알린다.
                 if (!sawSecondPlayer && (channel.StartsWith("2", StringComparison.Ordinal)
@@ -178,8 +197,8 @@ public static class KeyboardChartReader
                     warnings.Add("2P 채널이 들어 있습니다. 뮤즈 대시는 1P만 쓰므로 건너뜁니다.");
                 }
 
-                if (channel.StartsWith("5", StringComparison.Ordinal))
-                    skippedLongChannel += Enumerable.Range(0, slots).Count(slot => !IsEmptySlot(Code(slot)));
+                if (channel.Length == 2 && channel[0] == '5' && channel[1] is >= '1' and <= '9')
+                    skippedLongChannel += CountNonEmptySlots(data, chunkSize, slots);
 
                 continue;
             }
@@ -188,7 +207,7 @@ public static class KeyboardChartReader
             // (건볼트는 13 을, 스타게이저는 14·15·18 을 읽지 않는다)
             if (layout is not null && !layout.Reads(channel))
             {
-                var ignored = Enumerable.Range(0, slots).Count(slot => !IsEmptySlot(Code(slot)));
+                var ignored = CountNonEmptySlots(data, chunkSize, slots);
                 if (ignored > 0)
                     ignoredByGame[channel] = ignoredByGame.GetValueOrDefault(channel) + ignored;
 
@@ -221,6 +240,27 @@ public static class KeyboardChartReader
         channels = KeyChannelsLeftToRight.Where(usedChannels.Contains).ToArray();
         measureCount = maxMeasure + 1;
         return notes;
+    }
+
+    private static int CountNonEmptySlots(string data, int chunkSize, int slots)
+    {
+        var count = 0;
+        for (var slot = 0; slot < slots; slot++)
+        {
+            var offset = slot * chunkSize;
+            var empty = true;
+            for (var j = 0; j < chunkSize; j++)
+            {
+                if (data[offset + j] != '0')
+                {
+                    empty = false;
+                    break;
+                }
+            }
+            if (!empty)
+                count++;
+        }
+        return count;
     }
 
     private static bool IsEmptySlot(string code)
@@ -265,10 +305,11 @@ public static class KeyboardChartReader
             indexOf[asBmsNotes[i]] = i;
 
         var result = HoldPairingEngine.Pair(asBmsNotes, wavTexts, profile);
-        if (result.Links.Count == 0)
+        if (result.Links.Count == 0 && result.Diagnostics.Count == 0)
             return;
 
         var skippedKinds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var removeIndices = new HashSet<int>();
         var marked = 0;
 
         foreach (var link in result.Links)
@@ -276,6 +317,10 @@ public static class KeyboardChartReader
             if (NotPlayerHeld.Contains(link.Kind))
             {
                 skippedKinds.Add(link.Kind);
+                if (indexOf.TryGetValue(link.Head, out var gateHead))
+                    removeIndices.Add(gateHead);
+                if (indexOf.TryGetValue(link.Tail, out var gateTail))
+                    removeIndices.Add(gateTail);
                 continue;
             }
 
@@ -292,6 +337,34 @@ public static class KeyboardChartReader
             notes[head] = notes[head] with { Kind = KeyboardNoteKind.LongStart };
             notes[tail] = notes[tail] with { Kind = KeyboardNoteKind.LongEnd };
             marked++;
+        }
+
+        // 고아 게이트와 고아 홀드 끝 노트도 정확히 구분해 무대 장치는 제거하고 고아 끝은 LongEnd 로 표시한다.
+        foreach (var diag in result.Diagnostics)
+        {
+            if (!indexOf.TryGetValue(diag.Note, out var idx))
+                continue;
+
+            if (NotPlayerHeld.Contains(diag.HoldKind))
+            {
+                skippedKinds.Add(diag.HoldKind);
+                removeIndices.Add(idx);
+            }
+            else if (diag.Kind == HoldDiagnosticKind.OrphanTail && notes[idx].Kind == KeyboardNoteKind.Normal)
+            {
+                notes[idx] = notes[idx] with { Kind = KeyboardNoteKind.LongEnd };
+            }
+        }
+
+        if (removeIndices.Count > 0)
+        {
+            var write = 0;
+            for (var i = 0; i < notes.Count; i++)
+            {
+                if (!removeIndices.Contains(i))
+                    notes[write++] = notes[i];
+            }
+            notes.RemoveRange(write, notes.Count - write);
         }
 
         if (marked > 0)

@@ -70,14 +70,17 @@ public sealed partial class MainWindowViewModel
     // 실패하면 null 을 돌려주고 LastErrorMessage 에 사유를 담는다.
     public async Task<DownmixReport?> ImportKeyboardChartAsync(string filePath)
     {
+        LastErrorMessage = null;
         KeyboardChart source;
         BmsParseResult parsedSource;
         try
         {
             (source, parsedSource) = KeyboardChartReader.ReadWithChart(filePath);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException)
+        catch (Exception ex)
         {
+            // LoadBms 와 같은 파서라 던지는 예외도 같다. 예전에는 몇 가지만 받아서, 너무 큰 파일
+            // (InvalidDataException)을 고르면 알림 대신 처리되지 않은 예외로 빠졌다.
             LastErrorMessage = ex.Message;
             return null;
         }
@@ -181,7 +184,7 @@ public sealed partial class MainWindowViewModel
 
     // 원본에서 딸려 온 건반 줄. 보존줄에 남겨 두면 저장할 때 건반 채널이 그대로 따라 나온다.
     private static readonly Regex KeyboardLines =
-        new(@"^#(?:\d{3,}(?:[1256][1-9]):|LN(?:OBJ|TYPE)\b)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        new(@"^#(?:\d{3,}(?:[1256][1-9]):|LN(?:OBJ|TYPE)\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     // 문서를 변환 결과로 통째로 갈아 끼운다. 되돌리기 한 칸에 전부 담기도록 한 번에 한다.
     private void ReplaceDocumentWithDownmix(
@@ -191,6 +194,10 @@ public sealed partial class MainWindowViewModel
         DownmixResult result)
     {
         var folder = Path.GetDirectoryName(sourcePath) ?? "";
+
+        // 이전 곡의 음원과 재생 상태가 남으면 새 차트의 마디 수가 옛 음원 길이만큼 늘어나고, 여는 동안 옛 곡이 울린다.
+        StopPlayback(resetCursor: true);
+        ClearAudio();
 
         _history.UpdateBaselineDocument(TakeSnapshot("", includeDocument: true).Document!);
         _isRestoringHistory = true;
@@ -215,6 +222,7 @@ public sealed partial class MainWindowViewModel
                     SourceText = pair.Value,
                     FilePath = Path.IsPathRooted(pair.Value) ? pair.Value : Path.Combine(folder, pair.Value),
                 }));
+            _keySoundPlayer.ClearCache();
             _keySoundPlayer.PreloadAsync(Chart.WavTable.Values);
 
             SelectedWavItem = WavList.FirstOrDefault();
@@ -226,6 +234,13 @@ public sealed partial class MainWindowViewModel
             Chart.Notes.Clear();
             Chart.Notes.AddRange(result.Notes);
 
+            // 문서를 통째로 갈아 끼웠으므로 열려 있던 차트 파일과의 연결을 끊는다.
+            // 예전에는 연결이 남아서, 가져온 뒤 Ctrl+S 를 누르면 새로 저장할 자리를 묻지 않고 원래 열어 둔 차트를 덮어썼다.
+            CurrentFilePath = null;
+            _fileStamp = null;
+            _externalChangeNotified = null;
+            _originalBackedUpPath = null;
+
             // 마디 수는 줄이지 않고 필요한 만큼만 늘린다.
             UpdateMeasureCountFromAudio();
         }
@@ -234,6 +249,7 @@ public sealed partial class MainWindowViewModel
             _isRestoringHistory = false;
         }
 
+        RefreshNoteIcons();
         NotifyNotesChanged(KeyboardImportHistoryLabel);
         NotifySelectionChanged();
     }

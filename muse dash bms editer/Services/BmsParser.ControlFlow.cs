@@ -25,9 +25,24 @@ public static partial class BmsParser
         private readonly Stack<(bool IsSwitch, int BranchId)> _frames = new();
         private int _nextBranchId = 1;
 
-        private int Current => _frames.Count > 0 ? _frames.Peek().BranchId : 0;
+        // 지금 줄이 들어 있는 갈래. 0 은 블록 밖.
+        public int Current => _frames.Count > 0 ? _frames.Peek().BranchId : 0;
 
-        public int Apply(string keyword)
+        // 제어 줄이면 갈래를 옮기고 true. 헤더를 읽는 1단계와 채보를 읽는 2단계가 같은 규칙을 쓴다.
+        public bool TryAdvance(string line)
+        {
+            // 제어어의 첫 글자가 아니면 정규식을 돌리지 않는다. 헤더의 대부분인 #WAVxx 가 여기서 걸러진다.
+            if (line.Length < 2 || char.ToUpperInvariant(line[1]) is not ('R' or 'S' or 'E' or 'I' or 'C' or 'D'))
+                return false;
+
+            if (!ControlFlowRegex().IsMatch(line))
+                return false;
+
+            Apply(ControlKeyword(line));
+            return true;
+        }
+
+        private void Apply(string keyword)
         {
             switch (keyword)
             {
@@ -59,8 +74,6 @@ public static partial class BmsParser
                     PopThroughSwitch();
                     break;
             }
-
-            return Current;
         }
 
         private void PopThroughSwitch()
