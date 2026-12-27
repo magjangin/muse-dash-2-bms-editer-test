@@ -1,11 +1,12 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace bms_editer.Services;
 
 public sealed record PcmAudioData(short[] Samples, int SampleRate, int Channels)
 {
-    public int FrameCount => Samples.Length / 2;
+    public int FrameCount => Channels > 0 ? Samples.Length / Channels : 0;
 }
 
 public static class WavDecoder
@@ -13,11 +14,17 @@ public static class WavDecoder
     public const int TargetSampleRate = 44100;
     public const int TargetChannels = 2;
 
+    public static PcmAudioData? Decode(string filePath) => Decode(filePath, out _);
+
+    internal static PcmAudioData? Decode(string filePath, out bool isValidSilent) =>
+        Decode(filePath, out isValidSilent, MaxDataChunkBytes);
+
     // 키음 하나에 512MB 를 넘는 PCM 은 없다. 손상된 헤더나 잘못 고른 파일을 통째로 메모리에 올리지 않는다.
     internal const long MaxDataChunkBytes = 512L * 1024 * 1024;
 
-    public static PcmAudioData? Decode(string filePath)
+    internal static PcmAudioData? Decode(string filePath, out bool isValidSilent, long maxDataChunkBytes)
     {
+        isValidSilent = false;
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
             return null;
 
@@ -55,10 +62,15 @@ public static class WavDecoder
                 var chunkId = System.Text.Encoding.ASCII.GetString(chunkIdBytes);
                 var chunkSize = reader.ReadInt32();
 
-                if (chunkSize < 0)
+                // 녹음을 끝맺지 못한(스트리밍) WAV 는 data 크기 칸이 0xFFFFFFFF(-1) 로 남는다. 0 은 정상 무음 더미일 수 있어 그대로 둔다.
+                // 예전에는 이런 파일을 통째로 버렸다. data 는 보통 마지막 청크라 파일 끝까지를 소리로 본다.
+                var isOpenEndedData = chunkId == "data" && chunkSize < 0;
+                if (chunkSize < 0 && !isOpenEndedData)
                     break;
 
-                var safeChunkSize = (int)Math.Min((long)chunkSize, stream.Length - stream.Position);
+                var safeChunkSize = isOpenEndedData
+                    ? (int)Math.Min(int.MaxValue, stream.Length - stream.Position)
+                    : (int)Math.Min((long)chunkSize, stream.Length - stream.Position);
 
                 if (chunkId == "fmt ")
                 {
@@ -79,7 +91,7 @@ public static class WavDecoder
                     {
                         var extraSize = reader.ReadInt16();
                         readBytes += 2;
-                        if (extraSize >= 22 && safeChunkSize >= readBytes + 22)
+                        if (extraSize >= 22 && safeChunkSize >= 40)
                         {
                             reader.ReadInt16(); // validBitsPerSample
                             reader.ReadInt32(); // channelMask
@@ -92,23 +104,37 @@ public static class WavDecoder
 
                     var remaining = Math.Max(0, safeChunkSize - readBytes);
                     if (remaining > 0)
-                        stream.Seek(remaining, SeekOrigin.Current);
+                    {
+                        if (stream.CanSeek)
+                            stream.Seek(remaining, SeekOrigin.Current);
+                        else
+                            reader.ReadBytes(remaining);
+                    }
+
+                    if (dataBytes is not null)
+                        break;
                 }
                 else if (chunkId == "data")
                 {
-                    if (safeChunkSize > MaxDataChunkBytes)
+                    if (safeChunkSize > maxDataChunkBytes)
                         return null;
 
                     dataBytes = reader.ReadBytes(safeChunkSize);
-                    break;
+                    if (isOpenEndedData)
+                        break;
+                    if (channels > 0 && sampleRate > 0)
+                        break;
                 }
                 else
                 {
-                    stream.Seek(safeChunkSize, SeekOrigin.Current);
+                    if (stream.CanSeek)
+                        stream.Seek(safeChunkSize, SeekOrigin.Current);
+                    else
+                        reader.ReadBytes(safeChunkSize);
                 }
 
                 // RIFF 청크 2바이트 워드 패딩 처리
-                if ((chunkSize & 1) != 0 && stream.Position < stream.Length)
+                if (chunkSize > 0 && (chunkSize & 1) != 0 && stream.Position < stream.Length)
                 {
                     stream.Position++;
                 }
@@ -121,32 +147,28 @@ public static class WavDecoder
             if (audioFormat != 1 && audioFormat != 3)
                 return null;
 
-            // 가장 흔한 16-bit PCM 44.1kHz 스테레오/모노는 float[] 중간 할당 없이 바로 변환한다.
-            if (audioFormat == 1 && bitsPerSample == 16 && sampleRate == TargetSampleRate)
-            {
-                if (channels == 2)
-                {
-                    var sampleCount = (dataBytes.Length / 4) * 2;
-                    if (sampleCount == 0) return null;
-                    var direct = new short[sampleCount];
-                    Buffer.BlockCopy(dataBytes, 0, direct, 0, sampleCount * sizeof(short));
-                    return new PcmAudioData(direct, TargetSampleRate, TargetChannels);
-                }
+            // 비정상 저샘플링 헤더(예: 1Hz OOM 방지)는 float 변환 전에 조기 차단한다.
+            if (sampleRate < MinSupportedSampleRate)
+                return new PcmAudioData(Array.Empty<short>(), TargetSampleRate, TargetChannels);
 
-                if (channels == 1)
-                {
-                    var monoCount = dataBytes.Length / sizeof(short);
-                    if (monoCount == 0) return null;
-                    var stereo = new short[monoCount * 2];
-                    var monoSpan = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(dataBytes.AsSpan(0, monoCount * sizeof(short)));
-                    for (var i = 0; i < monoCount; i++)
-                    {
-                        var s = monoSpan[i];
-                        stereo[i * 2] = s;
-                        stereo[i * 2 + 1] = s;
-                    }
-                    return new PcmAudioData(stereo, TargetSampleRate, TargetChannels);
-                }
+            var bytesPerFrame = (bitsPerSample / 8) * channels;
+            if (bytesPerFrame <= 0)
+                return null;
+
+            var totalFrames = dataBytes.Length / bytesPerFrame;
+            if (totalFrames == 0)
+            {
+                isValidSilent = true;
+                return null;
+            }
+
+            // 가장 흔한 44.1kHz 16-bit PCM(모노/스테레오)은 float 변환·리샘플링 없이 바로 short[] 로 옮긴다.
+            if (audioFormat == 1 && bitsPerSample == 16 && sampleRate == TargetSampleRate && (channels == 1 || channels == 2))
+            {
+                var fastShorts = ExtractPcm16Stereo44100(dataBytes, channels);
+                return fastShorts is null || fastShorts.Length == 0
+                    ? null
+                    : new PcmAudioData(fastShorts, TargetSampleRate, TargetChannels);
             }
 
             var sourceFrames = ExtractFrames(dataBytes, audioFormat, channels, bitsPerSample);
@@ -162,28 +184,61 @@ public static class WavDecoder
         }
     }
 
+    private static short[]? ExtractPcm16Stereo44100(byte[] data, int channels)
+    {
+        var totalSamples = data.Length / sizeof(short);
+        var frames = totalSamples / channels;
+        if (frames <= 0 || frames > MaxResampledFrames)
+            return null;
+
+        var src = MemoryMarshal.Cast<byte, short>(data.AsSpan(0, frames * channels * sizeof(short)));
+        if (channels == 2)
+            return src.ToArray();
+
+        var output = new short[frames * TargetChannels];
+        for (var i = 0; i < frames; i++)
+        {
+            var s = src[i];
+            output[i * 2] = s;
+            output[i * 2 + 1] = s;
+        }
+        return output;
+    }
+
     private static PcmAudioData? DecodeOgg(string filePath)
     {
         try
         {
             var data = OggDecoder.Decode(filePath);
-            if (data.Pcm16.Length == 0 || data.SampleRate <= 0 || data.Channels <= 0)
+            if (data.Pcm16.Length == 0 || data.SampleRate < MinSupportedSampleRate || data.Channels <= 0)
                 return null;
 
-            var sampleCount = data.Pcm16.Length / sizeof(short);
-            var shorts = new short[sampleCount];
-            Buffer.BlockCopy(data.Pcm16, 0, shorts, 0, sampleCount * sizeof(short));
+            var totalShorts = data.Pcm16.Length / sizeof(short);
+            var frameCount = totalShorts / data.Channels;
+            if (frameCount == 0 || frameCount > MaxResampledFrames)
+                return null;
 
-            // 이미 44.1kHz 스테레오면 float[]/리샘플링 2회 할당을 생략한다.
-            if (data.SampleRate == TargetSampleRate && data.Channels == TargetChannels)
-                return new PcmAudioData(shorts, TargetSampleRate, TargetChannels);
+            var usableSamples = frameCount * data.Channels;
+            var shorts = MemoryMarshal.Cast<byte, short>(data.Pcm16.AsSpan(0, usableSamples * sizeof(short)));
 
-            var frameCount = sampleCount / data.Channels;
-            var sourceFrames = new float[frameCount * data.Channels];
-            for (var i = 0; i < sourceFrames.Length; i++)
+            if (data.SampleRate == TargetSampleRate && (data.Channels == 1 || data.Channels == 2))
             {
-                sourceFrames[i] = shorts[i] / 32768f;
+                if (data.Channels == 2)
+                    return new PcmAudioData(shorts.ToArray(), TargetSampleRate, TargetChannels);
+
+                var stereo = new short[frameCount * TargetChannels];
+                for (var i = 0; i < frameCount; i++)
+                {
+                    var s = shorts[i];
+                    stereo[i * 2] = s;
+                    stereo[i * 2 + 1] = s;
+                }
+                return new PcmAudioData(stereo, TargetSampleRate, TargetChannels);
             }
+
+            var sourceFrames = new float[usableSamples];
+            for (var i = 0; i < usableSamples; i++)
+                sourceFrames[i] = shorts[i] / 32768f;
 
             var resampled = ResampleToStereo44100(sourceFrames, data.Channels, data.SampleRate);
             return new PcmAudioData(resampled, TargetSampleRate, TargetChannels);
@@ -197,7 +252,7 @@ public static class WavDecoder
     private static float[]? ExtractFrames(byte[] data, short format, short channels, short bitsPerSample)
     {
         var bytesPerSample = bitsPerSample / 8;
-        if (bytesPerSample <= 0 || channels <= 0) return null;
+        if (bytesPerSample <= 0) return null;
 
         var totalSamples = data.Length / bytesPerSample;
         var frames = totalSamples / channels;
@@ -269,7 +324,8 @@ public static class WavDecoder
 
     private static short[] ResampleToStereo44100(float[] source, int sourceChannels, int sourceSampleRate)
     {
-        if (sourceChannels <= 0 || sourceSampleRate < MinSupportedSampleRate) return Array.Empty<short>();
+        if (sourceChannels <= 0 || sourceSampleRate < MinSupportedSampleRate)
+            return Array.Empty<short>();
 
         var sourceFrames = source.Length / sourceChannels;
         if (sourceFrames == 0) return Array.Empty<short>();

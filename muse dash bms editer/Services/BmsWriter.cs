@@ -24,7 +24,8 @@ public static class BmsWriter
         IReadOnlyList<BmsWavItem> wavItems,
         string outputFilePath)
     {
-        var sb = new StringBuilder();
+        var estimatedBytes = (chart.Notes.Count * 16) + (wavItems.Count * 48) + (chart.PreservedLines.Count * 32) + 256;
+        var sb = new StringBuilder(estimatedBytes);
         var nl = string.IsNullOrEmpty(chart.NewLine) ? "\r\n" : chart.NewLine;
 
         // 값이 빈 헤더는 아예 쓰지 않는다.
@@ -42,8 +43,13 @@ public static class BmsWriter
 
         AppendIfPresent(sb, "#PLAYLEVEL", level, nl);
 
-        if (double.IsFinite(chart.Header.AudioOffsetMs) && Math.Abs(chart.Header.AudioOffsetMs) > 1e-4)
-            sb.Append("#BMSEDITER_OFFSET ").Append(chart.Header.AudioOffsetMs.ToString("0.####", CultureInfo.InvariantCulture)).Append(nl);
+        // 0 은 보통 쓰지 않는다. 다만 갈래 안에 오프셋 줄이 있으면 0 이라도 블록 밖에 적는다.
+        // 블록 밖 값이 없으면 열 때 첫 갈래의 값이 대표값이 되어서, 0 을 생략하면 저장하고 다시 열 때
+        // 화면에서 0 으로 고친 값이 갈래 안의 값(예: 46.7)으로 되돌아갔다.
+        var offset = chart.Header.AudioOffsetMs;
+        var hasOffset = double.IsFinite(offset) && Math.Abs(offset) > 1e-4;
+        if (hasOffset || chart.PreservedLines.Exists(raw => raw.BranchId > 0 && BmsParser.IsAudioOffsetHeader(raw.Text)))
+            sb.Append("#BMSEDITER_OFFSET ").Append((hasOffset ? offset : 0).ToString("0.####", CultureInfo.InvariantCulture)).Append(nl);
 
         // 에디터가 다루지 않는 헤더(#TOTAL, #STAGEFILE, #BPMxx, #STOPxx, #BMPxx 등)를
         // 읽어들인 원문 그대로 되돌려 놓는다. 없으면 저장할 때마다 사라진다.
@@ -57,17 +63,17 @@ public static class BmsWriter
 
         var keyWidth = ComputeKeyWidth(chart, wavItems);
         var emptySlot = new string('0', keyWidth);
-        var outputDirectory = string.Empty;
-        if (!string.IsNullOrWhiteSpace(outputFilePath))
+        // 저장할 자리를 모르면(빈 경로) 상대 경로를 만들 기준이 없다. 그때는 키음에 적힌 경로를 그대로 쓴다.
+        var outputDirectory = string.IsNullOrWhiteSpace(outputFilePath)
+            ? ""
+            : Path.GetDirectoryName(Path.GetFullPath(outputFilePath)) ?? "";
+
+        // 갈래 안에서만 정의된 키음은 아래 조건 구역에서 원래 자리에 쓴다. 자리 줄이 없으면(되돌리기 등) 여기에 쓴다.
+        var conditionalWavKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in chart.PreservedLines)
         {
-            try
-            {
-                outputDirectory = Path.GetDirectoryName(Path.GetFullPath(outputFilePath)) ?? string.Empty;
-            }
-            catch
-            {
-                outputDirectory = string.Empty;
-            }
+            if (raw.Wav is { } conditionalWav)
+                conditionalWavKeys.Add(conditionalWav.Key);
         }
 
         // 같은 번호가 두 번 정의돼 있으면 마지막 것만 쓴다.
@@ -75,18 +81,15 @@ public static class BmsWriter
         // WavTable(재생에 쓰는 표)은 원래부터 마지막 것만 남기는데 WavItems 에는 둘 다
         // 들어 있어서, 저장하면 #WAV01 이 두 줄로 늘어났다. 저장할 때마다 늘어나고,
         // 재생과 파일이 서로 다른 파일을 가리키게 된다.
-        var uniqueWavByKey = new Dictionary<string, BmsWavItem>(wavItems.Count, StringComparer.OrdinalIgnoreCase);
-        foreach (var wav in wavItems)
-        {
-            uniqueWavByKey[wav.Key ?? string.Empty] = wav;
-        }
+        var uniqueWavItems = wavItems
+            .Where(w => !w.IsConditional || !conditionalWavKeys.Contains(w.Key))
+            .Select(w => (PaddedKey: (w.Key ?? "").PadLeft(keyWidth, '0'), Item: w))
+            .GroupBy(x => x.PaddedKey, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.Last())
+            .OrderBy(x => x.PaddedKey, StringComparer.OrdinalIgnoreCase);
 
-        var uniqueWavItems = new List<BmsWavItem>(uniqueWavByKey.Values);
-        uniqueWavItems.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Key ?? string.Empty, b.Key ?? string.Empty));
-
-        foreach (var wav in uniqueWavItems)
+        foreach (var (key, wav) in uniqueWavItems)
         {
-            var key = (wav.Key ?? string.Empty).PadLeft(keyWidth, '0');
             sb.Append("#WAV").Append(key).Append(' ').Append(ResolveOutputPath(wav, outputDirectory)).Append(nl);
         }
         sb.Append(nl);
@@ -103,10 +106,30 @@ public static class BmsWriter
         // 조건 밖 줄이 원문 몇 번째 줄이었는지. 조건 블록을 어디서 끊을지 가르는 데 쓴다.
         var plainSourceOrders = new List<int>();
 
+        var listedWavKeys = wavItems.Select(w => w.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // 마디 길이(02)는 같은 마디에 두 줄이면 나중 줄이 이긴다. 갈래 안에도 있는 마디의 것은 블록과의 앞뒤를 지켜야 한다.
+        var conditionalLengths = chart.PreservedLines
+            .Where(raw => raw.BranchId > 0 && IsMeasureLengthLine(raw))
+            .Select(raw => raw.Measure)
+            .ToHashSet();
+        var contestedLengths = new List<BmsRawLine>();
+
         foreach (var raw in chart.PreservedLines)
         {
             if (!raw.IsData)
                 continue;
+
+            if (raw.Wav is { } wav)
+            {
+                // 키음 목록에서 지운 번호는 갈래 안의 정의도 쓰지 않는다. 쓰면 다시 열 때 되살아난다.
+                if (listedWavKeys.Contains(wav.Key))
+                {
+                    conditionalLines.Add((raw.Order, raw.Measure,
+                        $"#WAV{wav.Key.PadLeft(keyWidth, '0')} {ResolveOutputPath(wav, outputDirectory)}"));
+                }
+                continue;
+            }
 
             if (raw.IsControlFlow || raw.BranchId > 0)
             {
@@ -114,87 +137,63 @@ public static class BmsWriter
             }
             else
             {
-                plainLines.Add((raw.Measure, 0, raw.Text));
                 plainSourceOrders.Add(raw.Order);
+                if (conditionalLengths.Contains(raw.Measure) && IsMeasureLengthLine(raw))
+                    contestedLengths.Add(raw);
+                else
+                    plainLines.Add((raw.Measure, 0, raw.Text));
             }
         }
 
-        var branchOpenerOrders = BuildBranchOpenerOrders(chart.PreservedLines);
+        var branchOpeners = BuildBranchOpeners(chart.PreservedLines);
 
-        if (chart.Notes.Count > 0)
+        // 자리가 숫자가 아닌 노트(NaN·무한대)는 적을 칸이 없다. 0번 칸으로 보내면 엉뚱한 자리에 노트가 생긴다.
+        var groups = chart.Notes
+            .Where(n => double.IsFinite(n.Position))
+            .GroupBy(n => (n.Measure, n.BranchId, n.LaneId))
+            .OrderBy(g => g.Key.Measure)
+            .ThenBy(g => g.Key.BranchId)
+            .ThenBy(g => laneOrder.TryGetValue(g.Key.LaneId, out var order) ? order : int.MaxValue);
+
+        foreach (var group in groups)
         {
-            var sortedNotes = new List<BmsNote>(chart.Notes);
-            sortedNotes.Sort((a, b) =>
-            {
-                var cmp = a.Measure.CompareTo(b.Measure);
-                if (cmp != 0) return cmp;
-                cmp = a.BranchId.CompareTo(b.BranchId);
-                if (cmp != 0) return cmp;
-                var orderA = laneOrder.TryGetValue(a.LaneId, out var oa) ? oa : int.MaxValue;
-                var orderB = laneOrder.TryGetValue(b.LaneId, out var ob) ? ob : int.MaxValue;
-                cmp = orderA.CompareTo(orderB);
-                if (cmp != 0) return cmp;
-                cmp = StringComparer.OrdinalIgnoreCase.Compare(a.LaneId, b.LaneId);
-                if (cmp != 0) return cmp;
-                return a.Position.CompareTo(b.Position);
-            });
-
-            var groupNotes = new List<BmsNote>();
+            var notes = group.OrderBy(n => n.Position).ToList();
             var layers = new List<string[]>();
-            var index = 0;
 
-            while (index < sortedNotes.Count)
+            // 한 줄에 담을 분할 수가 상한(1920)을 넘으면 줄을 나눈다. (SplitByResolution 주석)
+            foreach (var (resolution, bucket) in SplitByResolution(notes))
+                FillLayers(layers, bucket, resolution, keyWidth, emptySlot);
+
+            var measureTag = group.Key.Measure.ToString("000", CultureInfo.InvariantCulture);
+            var branchOrder = group.Key.BranchId > 0
+                ? BranchNoteOrder(notes, group.Key.BranchId, branchOpeners)
+                : 0;
+            var lIndex = laneOrder.TryGetValue(group.Key.LaneId, out var o) ? o + 1 : 100;
+
+            foreach (var slots in layers)
             {
-                var head = sortedNotes[index];
-                var measure = head.Measure;
-                var branchId = head.BranchId;
-                var laneId = head.LaneId;
+                var text = $"#{measureTag}{group.Key.LaneId}:{string.Concat(slots)}";
+                if (group.Key.BranchId > 0)
+                    conditionalLines.Add((branchOrder, group.Key.Measure, text));
+                else
+                    plainLines.Add((group.Key.Measure, lIndex, text));
+            }
 
-                groupNotes.Clear();
-                while (index < sortedNotes.Count
-                    && sortedNotes[index].Measure == measure
-                    && sortedNotes[index].BranchId == branchId
-                    && StringComparer.OrdinalIgnoreCase.Equals(sortedNotes[index].LaneId, laneId))
+            if (group.Key.BranchId == 0)
+            {
+                foreach (var note in notes)
                 {
-                    groupNotes.Add(sortedNotes[index]);
-                    index++;
-                }
-
-                layers.Clear();
-
-                // 한 줄에 담을 분할 수가 상한(1920)을 넘으면 줄을 나눈다. (SplitByResolution 주석)
-                foreach (var (resolution, bucket) in SplitByResolution(groupNotes))
-                    FillLayers(layers, bucket, resolution, keyWidth, emptySlot);
-
-                var measureTag = measure.ToString("000", CultureInfo.InvariantCulture);
-                var branchOrder = branchId > 0
-                    ? BranchNoteOrder(groupNotes, branchId, branchOpenerOrders)
-                    : 0;
-                var lIndex = laneOrder.TryGetValue(laneId, out var o) ? o + 1 : 100;
-
-                foreach (var slots in layers)
-                {
-                    var text = $"#{measureTag}{laneId}:{string.Concat(slots)}";
-                    if (branchId > 0)
-                        conditionalLines.Add((branchOrder, measure, text));
-                    else
-                        plainLines.Add((measure, lIndex, text));
-                }
-
-                if (branchId == 0)
-                {
-                    foreach (var note in groupNotes)
-                    {
-                        if (note.SourceLineOrder > 0)
-                            plainSourceOrders.Add(note.SourceLineOrder);
-                    }
+                    if (note.SourceLineOrder > 0)
+                        plainSourceOrders.Add(note.SourceLineOrder);
                 }
             }
         }
 
+        var blocks = GroupConditionalBlocks(conditionalLines, plainSourceOrders, contestedLengths).ToList();
         var dataLines = plainLines
             .Select(line => (line.Measure, Order: (double)line.Order, Lines: (IReadOnlyList<string>)new[] { line.Text }))
-            .Concat(GroupConditionalBlocks(conditionalLines, plainSourceOrders));
+            .Concat(contestedLengths.Select(raw => PlaceMeasureLength(raw, blocks)))
+            .Concat(blocks);
 
         // OrderBy 는 안정 정렬이라 순서 값이 같은 원문 줄끼리는 담은 순서가 유지된다.
         foreach (var entry in dataLines.OrderBy(d => d.Measure).ThenBy(d => d.Order))
@@ -217,17 +216,37 @@ public static class BmsWriter
     //
     // 원문에서 조건 밖 줄이 하나도 끼지 않은 연속 구간을 한 덩어리로 본다. #IF~#ENDIF 사이는
     // 전부 갈래 안의 줄이라 두 덩어리로 갈라질 수 없다. 덩어리는 첫 줄의 마디 자리에 나간다.
+    //
+    // 덩어리끼리는 원문 순서를 지킨다. 마디가 거꾸로 적힌 파일에서는 뒤 덩어리의 마디가 더 앞일 수 있는데,
+    // 그대로 정렬하면 #IF 가 짝인 #RANDOM 보다 먼저 나간다. 그럴 때는 앞 덩어리의 마디에 이어 붙인다.
+    // 앞에 있던 마디 길이 줄(contestedLengths)보다도 앞서 나가지 않는다.
     private static IEnumerable<(int Measure, double Order, IReadOnlyList<string> Lines)> GroupConditionalBlocks(
         List<(double SourceOrder, int Measure, string Text)> lines,
-        List<int> plainSourceOrders)
+        List<int> plainSourceOrders,
+        List<BmsRawLine> contestedLengths)
     {
         if (lines.Count == 0)
             yield break;
+
+        int MeasureOf((double SourceOrder, int Measure, string Text) line)
+        {
+            if (contestedLengths.Count == 0)
+                return line.Measure;
+
+            var maxMeasure = line.Measure;
+            foreach (var raw in contestedLengths)
+            {
+                if (raw.Order < line.SourceOrder && raw.Measure > maxMeasure)
+                    maxMeasure = raw.Measure;
+            }
+            return maxMeasure;
+        }
 
         plainSourceOrders.Sort();
         var ordered = lines.OrderBy(line => line.SourceOrder).ToList();
 
         var first = ordered[0];
+        var measure = MeasureOf(first);
         var previousOrder = first.SourceOrder;
         var block = new List<string>();
 
@@ -235,8 +254,9 @@ public static class BmsWriter
         {
             if (block.Count > 0 && HasPlainLineBetween(plainSourceOrders, previousOrder, line.SourceOrder))
             {
-                yield return (first.Measure, ConditionalOrderBase + first.SourceOrder, block);
+                yield return (measure, ConditionalOrderBase + first.SourceOrder, block);
                 first = line;
+                measure = Math.Max(measure, MeasureOf(line));
                 block = new List<string>();
             }
 
@@ -244,7 +264,25 @@ public static class BmsWriter
             previousOrder = line.SourceOrder;
         }
 
-        yield return (first.Measure, ConditionalOrderBase + first.SourceOrder, block);
+        yield return (measure, ConditionalOrderBase + first.SourceOrder, block);
+    }
+
+    private static bool IsMeasureLengthLine(BmsRawLine raw)
+    {
+        var colon = raw.Text.IndexOf(':');
+        return colon >= 5 && char.IsAsciiDigit(raw.Text[1]) && raw.Text.AsSpan(colon - 2, 2).SequenceEqual("02");
+    }
+
+    // 마디 길이 줄은 제 마디 자리에 두되, 원문에서 앞에 있던 블록이 그 자리보다 뒤에 나가면 그 블록 바로 뒤에 둔다.
+    private static (int Measure, double Order, IReadOnlyList<string> Lines) PlaceMeasureLength(
+        BmsRawLine raw,
+        List<(int Measure, double Order, IReadOnlyList<string> Lines)> blocks)
+    {
+        IReadOnlyList<string> lines = [raw.Text];
+        var previous = blocks.FindLastIndex(block => block.Order < ConditionalOrderBase + raw.Order);
+        return previous >= 0 && blocks[previous].Measure >= raw.Measure
+            ? (blocks[previous].Measure, blocks[previous].Order + 0.25, lines)
+            : (raw.Measure, 0, lines);
     }
 
     // 원문에서 from 과 to 사이(양끝 제외)에 조건 밖 줄이 있었는지. sortedOrders 는 정렬돼 있어야 한다.
@@ -257,16 +295,15 @@ public static class BmsWriter
         return index < sortedOrders.Count && sortedOrders[index] < to;
     }
 
-    private static Dictionary<int, int> BuildBranchOpenerOrders(IReadOnlyList<BmsRawLine> preservedLines)
+    private static Dictionary<int, int> BuildBranchOpeners(IReadOnlyList<BmsRawLine> preservedLines)
     {
         var openers = new Dictionary<int, int>();
-        for (var i = 0; i < preservedLines.Count; i++)
+        foreach (var raw in preservedLines)
         {
-            var raw = preservedLines[i];
-            if (!raw.IsControlFlow)
+            if (!raw.IsControlFlow || raw.BranchId <= 0)
                 continue;
 
-            if (!openers.TryGetValue(raw.BranchId, out var existing) || raw.Order < existing)
+            if (!openers.TryGetValue(raw.BranchId, out var current) || raw.Order < current)
                 openers[raw.BranchId] = raw.Order;
         }
         return openers;
@@ -277,22 +314,18 @@ public static class BmsWriter
     private static double BranchNoteOrder(
         IReadOnlyList<BmsNote> notes,
         int branchId,
-        Dictionary<int, int> branchOpenerOrders)
+        IReadOnlyDictionary<int, int> branchOpeners)
     {
-        var minSourceOrder = int.MaxValue;
-        for (var i = 0; i < notes.Count; i++)
+        var sourceOrder = int.MaxValue;
+        foreach (var note in notes)
         {
-            var order = notes[i].SourceLineOrder;
-            if (order > 0 && order < minSourceOrder)
-                minSourceOrder = order;
+            if (note.SourceLineOrder > 0 && note.SourceLineOrder < sourceOrder)
+                sourceOrder = note.SourceLineOrder;
         }
+        if (sourceOrder < int.MaxValue)
+            return sourceOrder;
 
-        if (minSourceOrder != int.MaxValue)
-            return minSourceOrder;
-
-        return branchOpenerOrders.TryGetValue(branchId, out var opener)
-            ? opener + 0.5
-            : int.MaxValue;
+        return branchOpeners.TryGetValue(branchId, out var opener) ? opener + 0.5 : int.MaxValue;
     }
 
     private static void AppendIfPresent(StringBuilder sb, string tag, string value, string nl)
@@ -325,10 +358,30 @@ public static class BmsWriter
     // 적힌 자리에 파일이 없어 하위 폴더에서 같은 이름을 찾아 붙인 경우에는
     // 그 **추측 결과를 파일에 박지 않는다.** 재생에는 쓰되 저장은 원문을 지킨다.
     // 오래된 백업 폴더가 남아 있으면 차트가 조용히 그쪽을 가리키게 되기 때문이다.
+    //
+    // 적힌 상대 경로가 저장할 자리에서도 같은 파일을 가리키면 그때도 원문을 지킨다. 예전에는 늘 새로
+    // 만들어서 `sounds/kick.wav` 가 열었다 저장만 해도 `sounds\kick.wav` 로 바뀌었다(안드로이드는 못 찾는다).
+    // 절대 경로로 적힌 것은 예전처럼 상대 경로로 바꾼다. 그래야 곡 폴더를 옮겨도 열린다.
+    // 다른 폴더에 저장해 원문이 엉뚱한 자리를 가리키게 될 때도 새 상대 경로를 만든다.
     private static string ResolveOutputPath(BmsWavItem wav, string outputDirectory) =>
-        wav.IsPathGuessed && !string.IsNullOrEmpty(wav.SourceText)
+        !string.IsNullOrEmpty(wav.SourceText)
+        && (wav.IsPathGuessed || PointsToSameFile(outputDirectory, wav.SourceText, wav.FilePath))
             ? wav.SourceText
             : MakeRelativePath(outputDirectory, wav.FilePath);
+
+    private static bool PointsToSameFile(string baseDirectory, string writtenPath, string filePath)
+    {
+        try
+        {
+            return !Path.IsPathRooted(writtenPath)
+                && string.Equals(
+                    Path.GetFullPath(Path.Combine(baseDirectory, writtenPath)), filePath, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
 
     private static Dictionary<string, int> BuildLaneOrder(IReadOnlyList<LaneDefinition> lanes)
     {
@@ -382,12 +435,8 @@ public static class BmsWriter
 
         foreach (var note in notes)
         {
-            if (!double.IsFinite(note.Position))
-                continue;
-
-            var pos = Math.Clamp(note.Position, 0.0, 1.0);
-            var index = Math.Clamp((int)Math.Round(pos * resolution), 0, resolution - 1);
-            var code = note.WavKey ?? string.Empty;
+            var index = Math.Clamp((int)Math.Round(note.Position * resolution), 0, resolution - 1);
+            var code = note.WavKey ?? "";
             var formatted = code.Length >= keyWidth ? code.Substring(0, keyWidth) : code.PadLeft(keyWidth, '0');
 
             string[]? targetSlots = null;
@@ -411,6 +460,9 @@ public static class BmsWriter
         }
     }
 
+    // 소인수가 2·3 뿐인 분모는 더 작은 5·7·11 등의 배수가 될 수 없으므로 먼저 검사해도 최소 분모가 보장된다.
+    private static readonly int[] FastMusicalDenominators = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 384];
+
     private static int ToDenominator(double value, int maxDenominator)
     {
         if (!double.IsFinite(value) || value <= 0)
@@ -420,10 +472,27 @@ public static class BmsWriter
         if (value <= 1e-9)
             return 1;
 
+        // 마디 끝에 아주 가까운 값(예: 0.9999995)이 분모 1 로 반올림돼 슬롯 0(마디 시작)으로
+        // 되돌아가는 일을 막는다.
+        if (value >= 1.0 - 1e-9)
+            return maxDenominator;
+
+        foreach (var denominator in FastMusicalDenominators)
+        {
+            if (denominator > maxDenominator)
+                break;
+
+            var numerator = value * denominator;
+            var rounded = Math.Round(numerator);
+            if (rounded < denominator && Math.Abs(numerator - rounded) < 1e-6)
+                return denominator;
+        }
+
         for (var denominator = 1; denominator <= maxDenominator; denominator++)
         {
             var numerator = value * denominator;
-            if (Math.Abs(numerator - Math.Round(numerator)) < 1e-6)
+            var rounded = Math.Round(numerator);
+            if (rounded < denominator && Math.Abs(numerator - rounded) < 1e-6)
                 return denominator;
         }
 

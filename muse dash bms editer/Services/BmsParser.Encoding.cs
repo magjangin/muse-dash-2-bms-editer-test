@@ -41,14 +41,20 @@ public static partial class BmsParser
             return Array.Empty<string>();
 
         var directory = Path.GetDirectoryName(filePath) ?? "";
-        var (lines, _, _) = ReadAllLines(filePath, directory, new Lazy<Dictionary<string, string>>(() => BuildFileNameIndex(directory)));
+        var (lines, _, _) = ReadAllLines(filePath, new MediaLookup(directory));
         return lines;
     }
 
+    private const long MaxChartFileBytes = 50L * 1024 * 1024;
+
     private static (string[] Lines, Encoding Encoding, string NewLine) ReadAllLines(
-        string filePath, string directory, Lazy<Dictionary<string, string>> fileNameIndex)
+        string filePath, MediaLookup media)
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+
+        var fileInfo = new FileInfo(filePath);
+        if (fileInfo.Length > MaxChartFileBytes)
+            throw new InvalidDataException($"BMS 파일 크기가 허용 한도({MaxChartFileBytes / (1024 * 1024)}MB)를 초과합니다.");
 
         var bytes = File.ReadAllBytes(filePath);
 
@@ -66,7 +72,7 @@ public static partial class BmsParser
         if (LooksLikeDamagedUtf8(bytes))
             return (SplitLines(DefaultEncoding.GetString(bytes)), DefaultEncoding, newLine);
 
-        var (legacyLines, legacyEncoding) = DecodeLegacy(bytes, directory, fileNameIndex);
+        var (legacyLines, legacyEncoding) = DecodeLegacy(bytes, media);
         return (legacyLines, legacyEncoding, newLine);
     }
 
@@ -130,8 +136,23 @@ public static partial class BmsParser
     {
         if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
         {
-            text = new UTF8Encoding(false).GetString(bytes, 3, bytes.Length - 3);
+            text = DefaultEncoding.GetString(bytes, 3, bytes.Length - 3);
             encoding = new UTF8Encoding(true);
+            return true;
+        }
+
+        if (bytes.Length >= 4 && bytes[0] == 0xFF && bytes[1] == 0xFE && bytes[2] == 0x00 && bytes[3] == 0x00)
+        {
+            text = Encoding.UTF32.GetString(bytes, 4, bytes.Length - 4);
+            encoding = Encoding.UTF32;
+            return true;
+        }
+
+        if (bytes.Length >= 4 && bytes[0] == 0x00 && bytes[1] == 0x00 && bytes[2] == 0xFE && bytes[3] == 0xFF)
+        {
+            var utf32Be = new UTF32Encoding(bigEndian: true, byteOrderMark: true);
+            text = utf32Be.GetString(bytes, 4, bytes.Length - 4);
+            encoding = utf32Be;
             return true;
         }
 
@@ -178,12 +199,9 @@ public static partial class BmsParser
     //
     // 둘 다 못 가르면 CP932 로 둔다. 야생의 BMS 차트는 Shift_JIS 가 가장 많다.
     private static (string[] Lines, Encoding Encoding) DecodeLegacy(
-        byte[] bytes, string directory, Lazy<Dictionary<string, string>> fileNameIndex)
+        byte[] bytes, MediaLookup media)
     {
-        Encoding? bestEncoding = null;
-        string[]? bestLines = null;
-        var bestResolved = -1;
-        var bestScore = int.MinValue;
+        var candidates = new List<(Encoding Encoding, string[] Lines, int DirectResolved, int Score)>(2);
 
         foreach (var codePage in new[] { 932, 949 })
         {
@@ -199,28 +217,51 @@ public static partial class BmsParser
 
             var text = candidate.GetString(bytes);
             var lines = SplitLines(text);
-            var resolved = CountResolvableMedia(lines, directory, fileNameIndex);
+            var directResolved = CountResolvableMedia(lines, media, searchSubfolders: false);
             var score = ScoreLegacyText(text);
-
-            if (resolved > bestResolved || (resolved == bestResolved && score > bestScore))
-            {
-                bestEncoding = candidate;
-                bestLines = lines;
-                bestResolved = resolved;
-                bestScore = score;
-            }
+            candidates.Add((candidate, lines, directResolved, score));
         }
 
-        if (bestEncoding is null || bestLines is null)
+        if (candidates.Count == 0)
         {
             // CodePages 공급자가 없는 환경. 손실을 감수하고라도 읽기는 해야 한다.
             return (SplitLines(Encoding.UTF8.GetString(bytes)), DefaultEncoding);
         }
 
-        return (bestLines, bestEncoding);
+        // 두 인코딩 모두 직접 경로로 찾은 파일이 없을 때만(실제로 파일들이 하위 폴더에 흩어진 경우) 인덱스를 연다.
+        var allDirectMiss = true;
+        foreach (var c in candidates)
+        {
+            if (c.DirectResolved > 0)
+            {
+                allDirectMiss = false;
+                break;
+            }
+        }
+
+        var best = candidates[0];
+        var bestResolved = allDirectMiss
+            ? CountResolvableMedia(best.Lines, media, searchSubfolders: true)
+            : best.DirectResolved;
+
+        for (var i = 1; i < candidates.Count; i++)
+        {
+            var cur = candidates[i];
+            var resolved = allDirectMiss
+                ? CountResolvableMedia(cur.Lines, media, searchSubfolders: true)
+                : cur.DirectResolved;
+
+            if (resolved > bestResolved || (resolved == bestResolved && cur.Score > best.Score))
+            {
+                best = cur;
+                bestResolved = resolved;
+            }
+        }
+
+        return (best.Lines, best.Encoding);
     }
 
-    private static int CountResolvableMedia(string[] lines, string directory, Lazy<Dictionary<string, string>> fileNameIndex)
+    private static int CountResolvableMedia(string[] lines, MediaLookup media, bool searchSubfolders)
     {
         var found = 0;
 
@@ -240,16 +281,16 @@ public static partial class BmsParser
 
             try
             {
-                if (directory.Length > 0 && File.Exists(Path.Combine(directory, mediaPath)))
+                if (media.Directory.Length > 0 && media.Exists(Path.GetFullPath(Path.Combine(media.Directory, mediaPath))))
                 {
                     found++;
                     continue;
                 }
 
-                if (fileNameIndex.Value.ContainsKey(Path.GetFileName(mediaPath)))
+                if (searchSubfolders && media.Index.Value.ContainsKey(Path.GetFileName(mediaPath)))
                     found++;
             }
-            catch (ArgumentException)
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
             {
                 // 깨진 파일명에 경로로 못 쓰는 글자가 섞인 경우. 못 찾은 것으로 친다.
             }

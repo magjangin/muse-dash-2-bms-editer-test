@@ -4,8 +4,16 @@
 
 ## 7. 검증 현황 & 문서 점검 체크리스트
 
-* **현재 버전**: v0.2.19 (`.csproj` 의 `Version`, 원본 뮤즈 대시 1 에디터는 v0.2.33). **테스트 653개 전부 통과** (2026-12-27, `dotnet test -c Release`). 원본은 `upstream/main` v0.2.1 코드 패치(`ce4c383`, `770cd7f`)까지 통합 및 포크 사양 유지.
-  - **v0.2.11~v0.2.19 연속 감사 보강**:
+* **현재 버전**: v0.2.20 (`.csproj` 의 `Version`, 원본 뮤즈 대시 1 에디터는 v0.2.37). **테스트 692개 전부 통과** (2026-12-27, `dotnet test -c Release`). 원본은 `upstream/main` v0.2.1 코드 패치(`ce4c383`, `770cd7f`)까지 통합 및 포크 사양 유지.
+  - **v0.2.11~v0.2.20 연속 감사 보강**:
+    - `v0.2.20`: 원본(1번) 편집기의 시험을 이 포크에 물려, 포크 뒤에 1번만 고쳐 둔 문제를 찾아 옮겼다.
+      - 건반 BMS 를 가져온 뒤 Ctrl+S 를 누르면 원래 열어 둔 차트를 덮어쓰던 것(`ReplaceDocumentWithDownmix` 가 `CurrentFilePath` 를 비운다).
+      - 조건 블록(`#IF`) 안의 `#WAV`·`#TITLE`·`#BPM` 이 저장할 때 블록 밖으로 옮겨져 갈래마다 다른 키음을 쓰는 차트가 망가지던 것. 해석(`BmsParser*.cs`)·저장(`BmsWriter.cs`)·`WavDecoder.cs`·`KeyboardChartReader.cs` 는 이제 **1번과 같은 파일**이다. 한쪽만 고치지 말고 고치면 그대로 복사할 것.
+      - 대소문자를 구분하는 `#BASE 62` 차트를 열어 저장하면 키음이 합쳐지던 것(이유를 알리고 열지 않는다), 세 자리 번호 차트를 두 자리로 읽던 것, 데이터에 영숫자 아닌 글자가 섞인 줄이 저장할 때 망가지던 것.
+      - 길이를 적지 못한 채 끝난(스트리밍) WAV 를 소리 없이 버리던 것, UTF-32 차트를 못 읽던 것.
+      - 노트 찾기의 번호 칸에 읽을 수 없는 글자가 있으면 차트 전체가 고른 것이 되던 것, 다른 갈래의 노트와 자리가 같으면 옮기기·복제가 막히던 것.
+      - 키음 경로는 적힌 구분자(`sounds/kick.wav`)를 그대로 저장한다. 예전에는 `\` 로 바꿔 안드로이드에서 못 찾았다.
+      - 아직 옮기지 않은 1번의 기능: 노트 붙여넣기·좌우 뒤집기·드래그 연속 찍기, 음원 끝을 넘긴 노트 안내.
     - `v0.2.19`: 한두 바이트만 깨진 UTF-8 채보를 파일 전체 CP949/Shift-JIS 로 읽던 문제(`BmsParser.LooksLikeDamagedUtf8`). 그대로 저장하면 원본이 망가졌다.
     - `v0.2.18`: `MainWindow.Files.ToSafeFileName` Windows 예약 장치명(`CONIN$`/`CONOUT$`, 확장자·뒤 공백 포함 예약명 `CON.bms`/`AUX .txt`) 및 끝 점·공백 정규화, `OnKeyboardSpeedClick` `CultureInfo.InvariantCulture` 적용, `OnRegisterFileAssociationClick`/`OnUnregisterFileAssociationClick`/최근 파일 클릭 `async void` 전체 예외 격리, `KeySoundPlayer.PreloadAsync` `Dispose` 후 CTS 누수 및 `ObjectDisposedException` 경합 방어, `VideoPreviewControl` `LoadVideo`/`InitializeWebViewAsync` 종료 가드, `NoteIconImporter` 정규식 ASCII `[0-9]`·`CultureInvariant`·1초 타임아웃 적용, `.gitignore` 비밀키 패턴 추가(`AuditV0218Tests` 18건 추가).
     - `v0.2.17`: `WavSearch`·`BmsParser`·`BmsParser.Encoding`·`SceneSwap` 정규식 `CultureInvariant`/ASCII 숫자 및 `NoteIconImporter`·`NoteSearchViewModel` 정수 파싱 `InvariantCulture` 적용.
