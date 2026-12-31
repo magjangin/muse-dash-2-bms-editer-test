@@ -42,9 +42,18 @@ public partial class MainWindow
 
         Activated += OnWindowActivated;
         App.ExternalOpenRequested += OnExternalOpenRequested;
-        Closed += (_, _) => App.ExternalOpenRequested -= OnExternalOpenRequested;
+        Closed += OnDesktopServicesClosed;
 
         RepairFileAssociationInBackground();
+    }
+
+    private void OnDesktopServicesClosed(object? sender, EventArgs e)
+    {
+        Activated -= OnWindowActivated;
+        App.ExternalOpenRequested -= OnExternalOpenRequested;
+        RemoveHandler(DragDrop.DragOverEvent, OnWindowDragOver);
+        RemoveHandler(DragDrop.DropEvent, OnWindowDrop);
+        Closed -= OnDesktopServicesClosed;
     }
 
     // 업데이트로 exe 경로가 바뀌어 끊긴 탐색기 연결을 조용히 되살린다(FileAssociation.RepairIfStale).
@@ -306,12 +315,15 @@ public partial class MainWindow
         e.Handled = true;
     }
 
+    private bool _isHandlingDrop;
+
     // .bms → 열기 · 폴더 → 폴더 열기 · .ogg → 음원 · .wav → 키음 추가.
     private async void OnWindowDrop(object? sender, DragEventArgs e)
     {
-        if (DataContext is not MainWindowViewModel vm)
+        if (_isClosed || _isHandlingDrop || DataContext is not MainWindowViewModel vm)
             return;
 
+        _isHandlingDrop = true;
         try
         {
             var paths = e.DataTransfer.TryGetFiles()?
@@ -328,7 +340,7 @@ public partial class MainWindow
             var first = paths[0];
             if (Directory.Exists(first))
             {
-                if (await vm.ConfirmDiscardIfNeededAsync("현재 작업 중인 내용이 모두 사라집니다.\n폴더를 열까요?"))
+                if (await vm.ConfirmDiscardIfNeededAsync("현재 작업 중인 내용이 모두 사라집니다.\n폴더를 열까요?") && !_isClosed)
                     await LoadFolderMediaAsync(vm, first);
 
                 return;
@@ -341,7 +353,7 @@ public partial class MainWindow
             }
             else if (string.Equals(extension, ".ogg", StringComparison.OrdinalIgnoreCase))
             {
-                if (!await vm.LoadOggAsync(first))
+                if (!await vm.LoadOggAsync(first) && !_isClosed)
                     await ConfirmWindow.ShowMessageAsync(this, $"OGG를 불러오지 못했습니다.\n\n{vm.LastErrorMessage}", "OGG 로드 실패");
             }
             else if (FolderMedia.VideoExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
@@ -355,7 +367,7 @@ public partial class MainWindow
                     .ToArray();
 
                 vm.AddWavs(wavPaths);
-                if (vm.LastErrorMessage is not null)
+                if (vm.LastErrorMessage is not null && !_isClosed)
                     await ConfirmWindow.ShowMessageAsync(this, $"키음을 추가하지 못했습니다.\n\n{vm.LastErrorMessage}", "키음 추가 실패");
             }
         }
@@ -363,13 +375,20 @@ public partial class MainWindow
         {
             CrashLog.Write(ex, "WindowDrop");
         }
+        finally
+        {
+            _isHandlingDrop = false;
+        }
     }
 
     // 다른 프로그램에서 돌아왔을 때 차트나 OGG 음원이 밖에서 바뀌었으면 알린다.
     private async void OnWindowActivated(object? sender, EventArgs e)
     {
-        if (_isCheckingExternalChange || DataContext is not MainWindowViewModel vm)
+        if (_isClosed || !_startupCompleted || _isClosingPromptOpen || _isFileDialogOpen || _isCheckingExternalChange
+            || DataContext is not MainWindowViewModel vm)
+        {
             return;
+        }
 
         var bmsChanged = vm.ShouldNotifyExternalChange();
         var oggChanged = vm.ShouldNotifyExternalOggChange();
@@ -439,9 +458,10 @@ public partial class MainWindow
 
     private async void OnImportKeysoundsClick(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is not MainWindowViewModel vm)
+        if (_isClosed || _isFileDialogOpen || DataContext is not MainWindowViewModel vm)
             return;
 
+        _isFileDialogOpen = true;
         try
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -455,7 +475,7 @@ public partial class MainWindow
             });
 
             var path = files.FirstOrDefault()?.TryGetLocalPath();
-            if (path is null)
+            if (path is null || _isClosed)
                 return;
 
             // 표를 통째로 갈아끼우므로 같은 번호의 노트가 다른 소리를 가리키게 될 수 있다.
@@ -464,6 +484,9 @@ public partial class MainWindow
             {
                 return;
             }
+
+            if (_isClosed)
+                return;
 
             var count = vm.ImportKeysoundsFrom(path);
             await ConfirmWindow.ShowMessageAsync(
@@ -476,6 +499,10 @@ public partial class MainWindow
         catch (Exception ex)
         {
             CrashLog.Write(ex, "ImportKeysounds");
+        }
+        finally
+        {
+            _isFileDialogOpen = false;
         }
     }
 

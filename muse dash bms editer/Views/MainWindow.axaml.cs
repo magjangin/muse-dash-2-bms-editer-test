@@ -51,6 +51,9 @@ public partial class MainWindow : Window
                     toolWindow.Close();
 
                 SaveSettingsIfEnabled();
+                VideoPreview.Dispose();
+                if (!ReferenceEquals(DataContext, _initialVm))
+                    _initialVm.Dispose();
                 (DataContext as IDisposable)?.Dispose();
             };
             AddHandler(PointerPressedEvent, OnWindowPointerPressedTunnel, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -109,11 +112,14 @@ public partial class MainWindow : Window
             }
         }
 
+        private bool _isShowingMessageDialog;
+
         private async void OnUserMessageRequested(string message)
         {
-            if (_isClosed)
+            if (_isShowingMessageDialog || _isClosed || !IsVisible)
                 return;
 
+            _isShowingMessageDialog = true;
             try
             {
                 await ConfirmWindow.ShowMessageAsync(this, message, "알림");
@@ -121,6 +127,10 @@ public partial class MainWindow : Window
             catch (Exception ex)
             {
                 CrashLog.Write(ex, "UserMessage");
+            }
+            finally
+            {
+                _isShowingMessageDialog = false;
             }
         }
 

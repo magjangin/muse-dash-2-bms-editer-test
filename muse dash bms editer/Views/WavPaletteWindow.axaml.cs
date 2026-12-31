@@ -13,6 +13,8 @@ namespace bms_editer.Views;
 // 고른 키음이 그대로 노트를 찍는 붓이 되므로 편집 중 계속 띄워두도록 모드리스로 연다.
 public partial class WavPaletteWindow : Window
 {
+    private bool _isAddingWav;
+
     public WavPaletteWindow()
     {
         InitializeComponent();
@@ -38,9 +40,10 @@ public partial class WavPaletteWindow : Window
     // 메인 창과 같은 방식으로 고르되, 팔레트에서는 여러 개를 한 번에 담을 수 있게 한다.
     private async void OnAddWavClick(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is not WavPaletteViewModel vm)
+        if (_isAddingWav || DataContext is not WavPaletteViewModel vm)
             return;
 
+        _isAddingWav = true;
         try
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -74,6 +77,10 @@ public partial class WavPaletteWindow : Window
         {
             System.Diagnostics.Debug.WriteLine($"키음 추가 오류: {ex.Message}");
             CrashLog.Write(ex, "WavPalette.OnAddWavClick");
+        }
+        finally
+        {
+            _isAddingWav = false;
         }
     }
 }
