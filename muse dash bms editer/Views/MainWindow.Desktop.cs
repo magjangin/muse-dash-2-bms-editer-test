@@ -353,7 +353,7 @@ public partial class MainWindow
             }
             else if (string.Equals(extension, ".ogg", StringComparison.OrdinalIgnoreCase))
             {
-                if (!await vm.LoadOggAsync(first) && !_isClosed)
+                if (await vm.LoadOggAsync(first) == OggLoadResult.Failed && !_isClosed)
                     await ConfirmWindow.ShowMessageAsync(this, $"OGG를 불러오지 못했습니다.\n\n{vm.LastErrorMessage}", "OGG 로드 실패");
             }
             else if (FolderMedia.VideoExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
@@ -417,7 +417,7 @@ public partial class MainWindow
                     this,
                     $"'{oggName}' 음원이 다른 프로그램에서 바뀌었습니다.\n다시 불러올까요?\n\n파형과 자동 BPM 분석이 새 음원으로 갱신됩니다.",
                     "음원이 바뀜")
-                    && !await vm.ReloadOggAsync(preserveCursor: true))
+                    && await vm.ReloadOggAsync(preserveCursor: true) == OggLoadResult.Failed)
                 {
                     await ConfirmWindow.ShowMessageAsync(this, $"OGG를 다시 불러오지 못했습니다.\n\n{vm.LastErrorMessage}", "OGG 재로드 실패");
                 }

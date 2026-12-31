@@ -151,7 +151,7 @@ public sealed class AuditV028Tests
         var missingOgg = Path.Combine(Path.GetTempPath(), $"missing_{Guid.NewGuid():N}.ogg");
         var loaded = await vm.LoadOggAsync(missingOgg);
 
-        Assert.False(loaded);
+        Assert.Equal(OggLoadResult.Superseded, loaded);
         Assert.False(vm.IsLoadingOgg);
         Assert.Null(vm.LastErrorMessage);
         Assert.Equal(0.0, vm.OggDurationSeconds);
