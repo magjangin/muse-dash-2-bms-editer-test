@@ -58,6 +58,8 @@ public sealed partial class MainWindowViewModel
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"노트 그림 읽기 실패: {ex.Message}");
+            if (generation == _noteIconGeneration && !_disposed)
+                DisposeRetiredNoteIconCatalogs();
             return;
         }
 
@@ -69,7 +71,7 @@ public sealed partial class MainWindowViewModel
         {
             _noteIcons = icons;
             OnPropertyChanged(nameof(NoteIcons));
-            DisposeRetiredNoteIconCatalogs();
+            ScheduleDisposeRetiredNoteIconCatalogs();
         }
         catch (Exception ex)
         {
@@ -77,12 +79,36 @@ public sealed partial class MainWindowViewModel
         }
     }
 
+    private void ScheduleDisposeRetiredNoteIconCatalogs()
+    {
+        var toDispose = _retiredNoteIconCatalogs.ToArray();
+        _retiredNoteIconCatalogs.Clear();
+        if (toDispose.Length == 0)
+            return;
+
+        if (Avalonia.Application.Current is not null)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(
+                () => DisposeNoteIconCatalogBatch(toDispose),
+                Avalonia.Threading.DispatcherPriority.Background);
+        }
+        else
+        {
+            DisposeNoteIconCatalogBatch(toDispose);
+        }
+    }
+
     private void DisposeRetiredNoteIconCatalogs()
     {
-        foreach (var retired in _retiredNoteIconCatalogs)
-            retired.Dispose();
-
+        var toDispose = _retiredNoteIconCatalogs.ToArray();
         _retiredNoteIconCatalogs.Clear();
+        DisposeNoteIconCatalogBatch(toDispose);
+    }
+
+    private static void DisposeNoteIconCatalogBatch(NoteIconCatalog[] batch)
+    {
+        foreach (var retired in batch)
+            retired.Dispose();
     }
 
     // 씬/속도 바꾸기에서 새로 만든 #WAV 정의를 중간 히스토리 없이 한 번에 넣는다.

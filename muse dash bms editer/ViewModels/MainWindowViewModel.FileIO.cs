@@ -97,7 +97,7 @@ public sealed partial class MainWindowViewModel
         if (_disposed || generation != _oggLoadGeneration)
         {
             audioPlayer.Dispose();
-            return !_disposed;
+            return false;
         }
 
         var prevPosition = PlaybackPositionSeconds;

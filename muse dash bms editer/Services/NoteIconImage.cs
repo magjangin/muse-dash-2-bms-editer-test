@@ -19,16 +19,16 @@ internal static class NoteIconImage
         if (size.Width <= 0 || size.Height <= 0)
             return null;
 
-        using var bitmap = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
-        byte[] pixels;
-        int stride;
-
-        using (var frame = bitmap.Lock())
+        var stride = size.Width * 4;
+        var pixels = new byte[stride * size.Height];
+        var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+        try
         {
-            source.CopyPixels(new PixelRect(size), frame.Address, frame.RowBytes * size.Height, frame.RowBytes);
-            stride = frame.RowBytes;
-            pixels = new byte[stride * size.Height];
-            Marshal.Copy(frame.Address, pixels, 0, pixels.Length);
+            source.CopyPixels(new PixelRect(size), handle.AddrOfPinnedObject(), pixels.Length, stride);
+        }
+        finally
+        {
+            handle.Free();
         }
 
         var cleaned = NoteIconPixels.Clean(pixels, size.Width, size.Height, stride, bodyOnly);
@@ -37,13 +37,18 @@ internal static class NoteIconImage
 
         var (data, width, height) = cleaned.Value;
         var output = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
-        using (var frame = output.Lock())
+        try
         {
+            using var frame = output.Lock();
             for (var y = 0; y < height; y++)
                 Marshal.Copy(data, y * width * 4, frame.Address + (y * frame.RowBytes), width * 4);
+            return output;
         }
-
-        return output;
+        catch
+        {
+            output.Dispose();
+            throw;
+        }
     }
 }
 
